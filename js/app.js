@@ -1,13 +1,12 @@
 /**
- * 공동주택 공시가격 실시간 열람 웹앱 — 메인 컨트롤러
- * - 기본 로드: 방배롯데캐슬아르떼 (103동 1302호 · 111동 1501호 동시 표출)
- * - 동·호수 자유 선택 및 비교 세대 선택
- * - 전국 아파트 단지명/주소 실시간 검색 및 최근 5년(3년/10년) 테이블·차트 시각화
+ * 아파트 실거래가 · 공시가격 대시보드 — 메인 컨트롤러
+ * - 최상위 탭: 실거래가(기본 롯데캐슬아르떼 전용 84㎡) / 공시가격(103동 1302호 · 111동 1501호)
+ * - 전국 아파트 단지명/주소 실시간 검색 (두 화면 공유)
+ * - 동·호수(공시가격) 또는 평형(실거래가)을 '대시보드' 및 '빠른 단지 선택'에 추가/삭제
  */
 
 import {
   DEFAULT_COMPLEX,
-  QUICK_COMPLEXES,
   getApiConfig,
   saveApiConfig,
   resetApiConfig,
@@ -22,6 +21,28 @@ import {
 } from './vworldApi.js';
 
 import { OfficialPriceChart, formatKoreanWon } from './chart.js';
+import {
+  getQuickComplexes,
+  addQuickComplex,
+  removeQuickComplex,
+  hasQuickComplex,
+  resetQuickComplexes,
+  getDashboardItems,
+  addDashboardItem,
+  removeDashboardItem,
+  hasDashboardItem,
+  dashboardItemId,
+  makeItemKey
+} from './userLists.js';
+import { saveTradeKey, getTradeKey, hasTradeKey } from './tradeApi.js';
+import {
+  initTradeView,
+  showTradeComplex,
+  reloadTrade,
+  getTradeSelection,
+  fetchTradeSummary,
+  areaTitle
+} from './tradeView.js';
 
 function escapeHtml(str) {
   return String(str ?? '')
@@ -68,8 +89,14 @@ const state = {
   chartType: 'line',
   datasets: [],
   landPriceMap: new Map(),
-  isLoading: false
+  isLoading: false,
+  view: 'official', // 'official' | 'trade'
+  officialPnu: null, // 공시가격 화면에 로드된 단지
+  tradeArea: null,
+  pending: {} // 다른 탭에서 선택한 단지의 동·호수 / 평형 (탭 전환 시 적용)
 };
+
+const STORAGE_VIEW = 'apt_last_view_v1';
 
 // DOM References
 const dom = {};
@@ -124,7 +151,25 @@ function initDomRefs() {
     'input-vworld-key',
     'input-vworld-domain',
     'btn-reset-api-default',
-    'btn-save-api-config'
+    'btn-save-api-config',
+    'btn-reset-quick',
+    'tab-trade',
+    'tab-official',
+    'view-official',
+    'view-trade',
+    'dashboard-section',
+    'dashboard-grid',
+    'dashboard-count',
+    'btn-official-add-dashboard',
+    'btn-official-add-quick',
+    'btn-trade-add-dashboard',
+    'btn-trade-add-quick',
+    'trade-modal-backdrop',
+    'btn-close-trade-modal',
+    'input-trade-key',
+    'btn-clear-trade-key',
+    'btn-save-trade-key',
+    'toast'
   ];
   for (const id of ids) {
     dom[id] = document.getElementById(id);
@@ -163,11 +208,23 @@ function parseUrlParamsIntoState() {
   const cdong = sp.get('cdong');
   const cho = sp.get('cho');
   const years = parseInt(sp.get('years') || '', 10);
+  const viewParam = sp.get('view');
+  const areaParam = parseInt(sp.get('area') || '', 10);
+
+  let savedView = null;
+  try {
+    savedView = localStorage.getItem(STORAGE_VIEW);
+  } catch {
+    // ignore
+  }
+  const initialView = viewParam || savedView;
+  if (initialView === 'trade' || initialView === 'official') state.view = initialView;
+  if (Number.isFinite(areaParam) && areaParam > 0) state.pending.area = areaParam;
 
   if (pnu && /^\d{19}$/.test(pnu)) {
-    const matchedQuick = QUICK_COMPLEXES.find((c) => c.pnu === pnu);
+    const matchedQuick = getQuickComplexes().find((c) => c.pnu === pnu);
     if (matchedQuick) {
-      state.activeComplex = { ...matchedQuick };
+      state.activeComplex = complexFields(matchedQuick);
     } else {
       state.activeComplex = {
         id: `custom-${pnu}`,
@@ -211,39 +268,117 @@ function syncStateToUrl() {
       url.searchParams.delete('cho');
     }
     url.searchParams.set('years', String(state.yearCount));
+    url.searchParams.set('view', state.view);
+    if (state.view === 'trade' && state.tradeArea) url.searchParams.set('area', String(state.tradeArea));
     window.history.replaceState({}, '', url.toString());
   } catch {
     // ignore history errors
   }
 }
 
+/** 단지 식별 정보만 추출 (동·호수/평형 정보 제외) */
+function complexFields(c) {
+  return {
+    id: c.id || `apt-${c.pnu}`,
+    name: c.name,
+    shortName: c.shortName || c.name,
+    pnu: c.pnu,
+    parcelAddr: c.parcelAddr || '',
+    roadAddr: c.roadAddr || ''
+  };
+}
+
+function chipLabel(item) {
+  const base = item.shortName || item.name || '단지';
+  const parts = [];
+  if (item.dong) parts.push(`${item.dong}동`);
+  if (item.ho) parts.push(`${item.ho}호`);
+  if (item.area) parts.push(`${item.area}㎡`);
+  if (parts.length) return `${base} ${parts.join(' ')}`;
+  return item.pnu === DEFAULT_COMPLEX.pnu ? `${base} (기본)` : base;
+}
+
+function isChipActive(item) {
+  if (item.pnu !== state.activeComplex.pnu) return false;
+  if (state.view === 'official' && item.dong) {
+    return item.dong === state.primaryDong && item.ho === state.primaryHo;
+  }
+  if (state.view === 'trade' && item.area) {
+    return Number(item.area) === Number(state.tradeArea);
+  }
+  return true;
+}
+
+function unitsFromItem(item) {
+  return item.dong
+    ? { primaryDong: item.dong, primaryHo: item.ho, compareDong: '', compareHo: '' }
+    : null;
+}
+
+/** 단지 선택의 단일 진입점: 현재 탭(공시가격/실거래가)에 맞춰 로드 */
+function openComplex(meta, { units = null, area = null } = {}) {
+  state.activeComplex = complexFields(meta);
+  dom['search-results-dropdown'].hidden = true;
+
+  if (state.view === 'trade') {
+    state.pending = { units }; // 공시가격 탭으로 전환할 때 적용
+    renderQuickComplexChips();
+    showTradeComplex(state.activeComplex, area);
+    syncStateToUrl();
+  } else {
+    state.pending = {};
+    selectComplex(state.activeComplex, units);
+  }
+}
+
 function renderQuickComplexChips() {
   const container = dom['quick-complex-chips'];
-  container.innerHTML = QUICK_COMPLEXES.map((item) => {
-    const isActive = item.pnu === state.activeComplex.pnu;
-    const tag = item.id === DEFAULT_COMPLEX.id ? '롯데캐슬아르떼 (기본)' : item.shortName;
-    return `
-      <button
-        type="button"
-        class="preset-chip ${isActive ? 'is-active' : ''}"
-        data-pnu="${escapeHtml(item.pnu)}"
-      >
-        ${escapeHtml(tag)}
-      </button>
+  const list = getQuickComplexes();
+
+  if (!list.length) {
+    container.innerHTML =
+      '<span class="quick-empty">목록이 비었습니다. 단지를 검색해 선택한 뒤 [빠른 단지 선택에 추가]를 눌러 보세요.</span>';
+    return;
+  }
+
+  container.innerHTML = list
+    .map((item) => {
+      const isActive = isChipActive(item);
+      return `
+      <span class="preset-chip-wrap ${isActive ? 'is-active' : ''}">
+        <button type="button" class="preset-chip ${isActive ? 'is-active' : ''}" data-id="${escapeHtml(item.id)}">
+          ${escapeHtml(chipLabel(item))}
+        </button>
+        <button type="button" class="chip-remove" data-remove-id="${escapeHtml(item.id)}"
+          aria-label="${escapeHtml(chipLabel(item))} 빠른 선택에서 삭제" title="삭제">×</button>
+      </span>
     `;
-  }).join('');
+    })
+    .join('');
 
   container.querySelectorAll('.preset-chip').forEach((btn) => {
     btn.addEventListener('click', () => {
-      const target = QUICK_COMPLEXES.find((c) => c.pnu === btn.dataset.pnu);
+      const target = getQuickComplexes().find((c) => c.id === btn.dataset.id);
       if (!target) return;
-      dom['search-results-dropdown'].hidden = true;
-      selectComplex(target);
+      openComplex(target, { units: unitsFromItem(target), area: target.area || null });
+    });
+  });
+
+  container.querySelectorAll('.chip-remove').forEach((btn) => {
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const target = getQuickComplexes().find((c) => c.id === btn.dataset.removeId);
+      removeQuickComplex(btn.dataset.removeId);
+      renderQuickComplexChips();
+      updateAddButtons();
+      if (target) showToast(`'${chipLabel(target)}'을(를) 빠른 단지 선택에서 삭제했습니다.`);
     });
   });
 }
 
 function updateFeaturedBarHighlight() {
+  updateAddButtons();
+  renderQuickComplexChips();
   const isDefaultApt = state.activeComplex.pnu === DEFAULT_COMPLEX.pnu;
   dom['featured-units-bar'].hidden = !isDefaultApt;
   if (!isDefaultApt) return;
@@ -681,6 +816,7 @@ async function selectComplex(complexMeta, overrideUnits = null) {
       state.primaryHo = dir.dongs[0]?.hos[0]?.normHo || '';
     }
 
+    state.officialPnu = complexMeta.pnu;
     populateDongHoSelectors();
     await refreshUnitSeriesData();
   } catch (err) {
@@ -732,7 +868,7 @@ async function handleApartmentSearch(e) {
                   </div>
                   <div class="search-result-addr">${escapeHtml(addrLine || '주소 정보 확인')}</div>
                 </div>
-                <span class="search-result-action">동·호수 선택 →</span>
+                <span class="search-result-action">${state.view === 'trade' ? '평형 선택 →' : '동·호수 선택 →'}</span>
               </button>
             </li>
           `;
@@ -747,7 +883,7 @@ async function handleApartmentSearch(e) {
           setApiStatus('loading', '필지고유번호(PNU) 확인 중…');
           try {
             const pnu = await resolvePnuForItem(picked);
-            await selectComplex({
+            openComplex({
               id: `apt-${pnu}`,
               name: picked.title,
               shortName: picked.title,
@@ -825,6 +961,363 @@ function downloadCsv() {
   a.click();
   document.body.removeChild(a);
   URL.revokeObjectURL(url);
+}
+
+/* ==========================================================================
+ * 토스트 / 추가 버튼 / 내 대시보드 / 탭 전환
+ * ======================================================================== */
+
+let toastTimer = null;
+function showToast(message) {
+  const el = dom['toast'];
+  el.textContent = message;
+  el.hidden = false;
+  window.clearTimeout(toastTimer);
+  toastTimer = window.setTimeout(() => {
+    el.hidden = true;
+  }, 2600);
+}
+
+/** 공시가격 화면에서 현재 선택된 단지 + 동·호수 */
+function currentOfficialSelection() {
+  const dir = state.directory;
+  if (!dir || dir.pnu !== state.activeComplex.pnu) return null;
+  if (!state.primaryDong || !state.primaryHo) return null;
+  return { ...complexFields(state.activeComplex), dong: state.primaryDong, ho: state.primaryHo };
+}
+
+/** 실거래가 화면에서 현재 선택된 단지 + 평형 */
+function currentTradeSelection() {
+  const ts = getTradeSelection();
+  if (!ts || !ts.area) return null;
+  return { ...complexFields(ts.complex), area: ts.area };
+}
+
+function setToggleBtn(btn, { on, disabled, offText, onText }) {
+  btn.disabled = Boolean(disabled);
+  btn.classList.toggle('is-on', Boolean(on));
+  btn.textContent = on ? onText : offText;
+}
+
+function updateAddButtons() {
+  if (!dom['btn-official-add-dashboard']) return;
+
+  const osel = currentOfficialSelection();
+  setToggleBtn(dom['btn-official-add-dashboard'], {
+    on: osel && hasDashboardItem({ ...osel, kind: 'official' }),
+    disabled: !osel,
+    offText: '＋ 대시보드에 추가',
+    onText: '✓ 대시보드에 추가됨 (해제)'
+  });
+  setToggleBtn(dom['btn-official-add-quick'], {
+    on: osel && hasQuickComplex(osel),
+    disabled: !osel,
+    offText: '＋ 빠른 단지 선택에 추가',
+    onText: '✓ 빠른 단지 선택에 추가됨 (해제)'
+  });
+
+  const tsel = currentTradeSelection();
+  setToggleBtn(dom['btn-trade-add-dashboard'], {
+    on: tsel && hasDashboardItem({ ...tsel, kind: 'trade' }),
+    disabled: !tsel,
+    offText: '＋ 대시보드에 추가',
+    onText: '✓ 대시보드에 추가됨 (해제)'
+  });
+  setToggleBtn(dom['btn-trade-add-quick'], {
+    on: tsel && hasQuickComplex(tsel),
+    disabled: !tsel,
+    offText: '＋ 빠른 단지 선택에 추가',
+    onText: '✓ 빠른 단지 선택에 추가됨 (해제)'
+  });
+}
+
+function toggleQuick(sel) {
+  if (!sel) return;
+  if (hasQuickComplex(sel)) {
+    removeQuickComplex(makeItemKey(sel));
+    showToast(`'${chipLabel(sel)}'을(를) 빠른 단지 선택에서 삭제했습니다.`);
+  } else {
+    addQuickComplex(sel);
+    showToast(`'${chipLabel(sel)}'을(를) 빠른 단지 선택에 추가했습니다.`);
+  }
+  renderQuickComplexChips();
+  updateAddButtons();
+}
+
+function toggleDashboard(sel, kind) {
+  if (!sel) return;
+  const item = { ...sel, kind };
+  const id = dashboardItemId(item);
+  const label = `${sel.shortName} ${kind === 'trade' ? `${sel.area}㎡ 실거래가` : `${sel.dong}동 ${sel.ho}호 공시가격`}`;
+  if (hasDashboardItem(item)) {
+    removeDashboardItem(id);
+    dashCache.delete(id);
+    showToast(`'${label}'을(를) 대시보드에서 삭제했습니다.`);
+  } else {
+    addDashboardItem(item);
+    showToast(`'${label}'을(를) 대시보드에 추가했습니다.`);
+  }
+  renderDashboard();
+  updateAddButtons();
+}
+
+/* ---------- 내 대시보드 ---------- */
+
+const dashCache = new Map(); // id -> { status: 'loading' | 'ok' | 'error', data?, message? }
+
+async function loadOfficialDashData(item) {
+  const dir = await loadComplexDirectory(item.pnu);
+  const dongObj = dir.dongs.find((d) => d.normDong === normDong(item.dong));
+  const hoObj = dongObj?.hos.find((h) => h.normHo === normHo(item.ho));
+  if (!dongObj || !hoObj) throw new Error('저장한 동·호수를 단지 정보에서 찾지 못했습니다.');
+  const [ds] = await loadUnitsHistory(dir, [{ dongObj, hoObj }], 5);
+  const withPrice = ds.series.filter((p) => p.price);
+  return { latest: withPrice[withPrice.length - 1] || null, area: ds.area, floorNm: ds.floorNm };
+}
+
+function dashBodyHtml(item) {
+  const c = dashCache.get(item.id);
+  if (!c || c.status === 'loading') {
+    return `
+      <div class="skeleton-box" style="height:30px;width:70%;"></div>
+      <div class="skeleton-box" style="height:16px;width:85%;margin-top:8px;"></div>`;
+  }
+  if (c.status === 'error') {
+    return `<div class="dash-error">${escapeHtml(c.message)}</div>`;
+  }
+
+  if (item.kind === 'trade') {
+    const st = c.data.stats;
+    if (!st.latest) {
+      return '<div class="dash-error">최근 12개월 이 평형의 거래가 없습니다.</div>';
+    }
+    const L = st.latest;
+    const unit = [L.dong ? `${L.dong}${/동$/.test(L.dong) ? '' : '동'}` : '', L.floor ? `${L.floor}층` : '']
+      .filter(Boolean)
+      .join(' ');
+    let delta = '<span class="delta-badge flat">직전 거래 없음</span>';
+    if (st.prev?.price) {
+      const pct = ((L.price - st.prev.price) / st.prev.price) * 100;
+      delta = formatCompactPctBadge(pct).replace('</span>', ' <small>직전 거래 대비</small></span>');
+    }
+    return `
+      <div class="dash-price tabular">${escapeHtml(formatKoreanWon(L.price))}</div>
+      <div class="dash-meta">${escapeHtml(L.date.replace(/-/g, '.'))} 계약${unit ? ` · ${escapeHtml(unit)}` : ''}</div>
+      <div class="dash-foot">${delta}
+        ${st.recentAvg ? `<span class="dash-sub-metric">3개월 평균 ${escapeHtml(formatKoreanWon(Math.round(st.recentAvg)))}</span>` : ''}
+      </div>`;
+  }
+
+  const { latest, area, floorNm } = c.data;
+  if (!latest) return '<div class="dash-error">공시가격 정보가 없습니다.</div>';
+  return `
+    <div class="dash-price tabular">${escapeHtml(formatKoreanWon(latest.price))}</div>
+    <div class="dash-meta">${latest.year}.01.01 기준${area ? ` · 전용 ${area.toFixed(2)}㎡` : ''}${floorNm ? ` · ${escapeHtml(floorNm)}층` : ''}</div>
+    <div class="dash-foot">${formatCompactPctBadge(latest.yoyPct ?? null)}<span class="dash-sub-metric">전년 대비</span></div>`;
+}
+
+function dashCardHtml(item) {
+  const isTrade = item.kind === 'trade';
+  const unitText = isTrade ? areaTitle(item.area) : `${item.dong}동 ${item.ho}호`;
+  const id = escapeHtml(item.id);
+  return `
+    <article class="dash-card ${isTrade ? 'is-trade' : 'is-official'}" data-id="${id}">
+      <button type="button" class="dash-remove" data-dash-remove="${id}" aria-label="대시보드에서 삭제" title="대시보드에서 삭제">×</button>
+      <div class="dash-open" role="button" tabindex="0" data-dash-open="${id}">
+        <span class="dash-kind ${isTrade ? 'is-trade' : 'is-official'}">${isTrade ? '실거래가' : '공시가격'}</span>
+        <div class="dash-title">${escapeHtml(item.shortName || item.name)}</div>
+        <div class="dash-unit">${escapeHtml(unitText)}</div>
+        <div class="dash-body">${dashBodyHtml(item)}</div>
+      </div>
+    </article>`;
+}
+
+function updateDashCard(item) {
+  const body = dom['dashboard-grid'].querySelector(`[data-id="${CSS.escape(item.id)}"] .dash-body`);
+  if (body) body.innerHTML = dashBodyHtml(item);
+}
+
+async function loadDashItem(item) {
+  if (dashCache.has(item.id)) return;
+  dashCache.set(item.id, { status: 'loading' });
+
+  try {
+    let data;
+    if (item.kind === 'trade') {
+      if (!hasTradeKey()) {
+        dashCache.set(item.id, {
+          status: 'error',
+          message: '실거래가 API 인증키를 입력하면 최근 거래가 표시됩니다.'
+        });
+        updateDashCard(item);
+        return;
+      }
+      data = await fetchTradeSummary(complexFields(item), Number(item.area), 12);
+    } else {
+      data = await loadOfficialDashData(item);
+    }
+    dashCache.set(item.id, { status: 'ok', data });
+  } catch (err) {
+    dashCache.set(item.id, { status: 'error', message: err.message || '조회에 실패했습니다.' });
+  }
+  if (getDashboardItems().some((d) => d.id === item.id)) updateDashCard(item);
+}
+
+function renderDashboard() {
+  const items = getDashboardItems();
+  dom['dashboard-count'].textContent = `${items.length}개`;
+
+  if (!items.length) {
+    dom['dashboard-grid'].innerHTML = `
+      <div class="dashboard-empty">
+        아직 추가한 항목이 없습니다. 단지를 검색해 동·호수(공시가격) 또는 평형(실거래가)을 고른 뒤
+        <strong>＋ 대시보드에 추가</strong> 버튼을 눌러 보세요.
+      </div>`;
+    return;
+  }
+
+  dom['dashboard-grid'].innerHTML = items.map(dashCardHtml).join('');
+  items.forEach((item) => {
+    loadDashItem(item);
+  });
+}
+
+function openDashItem(item) {
+  const meta = complexFields(item);
+  const isTrade = item.kind === 'trade';
+  const targetView = isTrade ? 'trade' : 'official';
+  const units = isTrade ? null : unitsFromItem(item);
+  const area = isTrade ? Number(item.area) : null;
+
+  if (state.view === targetView) {
+    openComplex(meta, { units, area });
+  } else {
+    state.activeComplex = meta;
+    state.pending = { units, area };
+    setView(targetView);
+  }
+  dom[`view-${targetView}`].scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+
+/* ---------- 탭 전환 ---------- */
+
+function applyViewUi() {
+  const isTrade = state.view === 'trade';
+  dom['tab-trade'].classList.toggle('is-active', isTrade);
+  dom['tab-official'].classList.toggle('is-active', !isTrade);
+  dom['tab-trade'].setAttribute('aria-selected', String(isTrade));
+  dom['tab-official'].setAttribute('aria-selected', String(!isTrade));
+  dom['view-trade'].hidden = !isTrade;
+  dom['view-official'].hidden = isTrade;
+}
+
+/** 현재 탭에 맞는 데이터를 (필요 시) 불러온다 */
+function activateView() {
+  const pending = state.pending || {};
+
+  if (state.view === 'trade') {
+    state.pending = { units: pending.units || null };
+    showTradeComplex(state.activeComplex, pending.area || null);
+  } else {
+    state.pending = {};
+    if (state.officialPnu !== state.activeComplex.pnu || pending.units) {
+      selectComplex(state.activeComplex, pending.units || null);
+    }
+  }
+  renderQuickComplexChips();
+  updateAddButtons();
+  syncStateToUrl();
+}
+
+function setView(view) {
+  if (view !== 'official' && view !== 'trade') return;
+  state.view = view;
+  try {
+    localStorage.setItem(STORAGE_VIEW, view);
+  } catch {
+    // ignore
+  }
+  applyViewUi();
+  activateView();
+}
+
+/* ---------- 실거래가 API 키 모달 ---------- */
+
+function openTradeKeyModal() {
+  dom['input-trade-key'].value = getTradeKey();
+  dom['trade-modal-backdrop'].hidden = false;
+  dom['input-trade-key'].focus();
+}
+
+function bindNewEvents() {
+  // 최상위 탭
+  [dom['tab-trade'], dom['tab-official']].forEach((tab) => {
+    tab.addEventListener('click', () => setView(tab.dataset.view));
+  });
+
+  // 공시가격 화면: 현재 동·호수를 대시보드 / 빠른 단지 선택에 추가
+  dom['btn-official-add-dashboard'].addEventListener('click', () =>
+    toggleDashboard(currentOfficialSelection(), 'official')
+  );
+  dom['btn-official-add-quick'].addEventListener('click', () => toggleQuick(currentOfficialSelection()));
+
+  // 빠른 단지 선택 기본 목록 복원
+  dom['btn-reset-quick'].addEventListener('click', () => {
+    resetQuickComplexes();
+    renderQuickComplexChips();
+    updateAddButtons();
+    showToast('빠른 단지 선택을 기본 목록으로 복원했습니다.');
+  });
+
+  // 대시보드 카드: 열기 / 삭제 (이벤트 위임)
+  dom['dashboard-grid'].addEventListener('click', (e) => {
+    const removeBtn = e.target.closest('[data-dash-remove]');
+    if (removeBtn) {
+      const id = removeBtn.dataset.dashRemove;
+      removeDashboardItem(id);
+      dashCache.delete(id);
+      renderDashboard();
+      updateAddButtons();
+      showToast('대시보드에서 삭제했습니다.');
+      return;
+    }
+    const openEl = e.target.closest('[data-dash-open]');
+    if (openEl) {
+      const item = getDashboardItems().find((d) => d.id === openEl.dataset.dashOpen);
+      if (item) openDashItem(item);
+    }
+  });
+  dom['dashboard-grid'].addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter' && e.key !== ' ') return;
+    const openEl = e.target.closest('[data-dash-open]');
+    if (!openEl) return;
+    e.preventDefault();
+    const item = getDashboardItems().find((d) => d.id === openEl.dataset.dashOpen);
+    if (item) openDashItem(item);
+  });
+
+  // 실거래가 API 키 모달
+  dom['btn-close-trade-modal'].addEventListener('click', () => {
+    dom['trade-modal-backdrop'].hidden = true;
+  });
+  dom['trade-modal-backdrop'].addEventListener('click', (e) => {
+    if (e.target === dom['trade-modal-backdrop']) dom['trade-modal-backdrop'].hidden = true;
+  });
+  dom['btn-save-trade-key'].addEventListener('click', () => {
+    saveTradeKey(dom['input-trade-key'].value);
+    dom['trade-modal-backdrop'].hidden = true;
+    for (const [id, c] of [...dashCache.entries()]) {
+      if (id.startsWith('trade:') && c.status === 'error') dashCache.delete(id);
+    }
+    renderDashboard();
+    if (state.view === 'trade') reloadTrade();
+    showToast(hasTradeKey() ? '실거래가 API 인증키를 저장했습니다.' : '실거래가 API 인증키를 삭제했습니다.');
+  });
+  dom['btn-clear-trade-key'].addEventListener('click', () => {
+    saveTradeKey('');
+    dom['input-trade-key'].value = '';
+    showToast('실거래가 API 인증키를 삭제했습니다.');
+  });
 }
 
 function bindEvents() {
@@ -991,16 +1484,50 @@ function bootstrap() {
     dom['chart-tooltip']
   );
 
+  initTradeView({
+    onToggleDashboard: (sel) => {
+      if (!sel?.area) {
+        showToast('추가할 평형을 먼저 선택해 주세요.');
+        return;
+      }
+      toggleDashboard({ ...complexFields(sel.complex), area: sel.area }, 'trade');
+    },
+    onToggleQuick: (sel) => {
+      if (!sel?.area) {
+        showToast('추가할 평형을 먼저 선택해 주세요.');
+        return;
+      }
+      toggleQuick({ ...complexFields(sel.complex), area: sel.area });
+    },
+    onOpenKeySettings: openTradeKeyModal,
+    onStateChanged: () => {
+      state.tradeArea = getTradeSelection()?.area ?? null;
+      renderQuickComplexChips();
+      updateAddButtons();
+      syncStateToUrl();
+    }
+  });
+
   parseUrlParamsIntoState();
   bindEvents();
-  renderQuickComplexChips();
+  bindNewEvents();
 
-  selectComplex(state.activeComplex, {
-    primaryDong: state.primaryDong,
-    primaryHo: state.primaryHo,
-    compareDong: state.compareDong,
-    compareHo: state.compareHo
-  });
+  // URL/기본값으로 정해진 동·호수는 공시가격 화면이 처음 열릴 때 적용
+  state.pending = {
+    area: state.pending.area || null,
+    units: {
+      primaryDong: state.primaryDong,
+      primaryHo: state.primaryHo,
+      compareDong: state.compareDong,
+      compareHo: state.compareHo
+    }
+  };
+
+  applyViewUi();
+  renderQuickComplexChips();
+  renderDashboard();
+  updateAddButtons();
+  activateView();
 }
 
 document.addEventListener('DOMContentLoaded', bootstrap);

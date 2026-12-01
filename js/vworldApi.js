@@ -21,7 +21,9 @@ export const DEFAULT_COMPLEX = {
   parcelAddr: '서울특별시 서초구 방배동 424-28',
   roadAddr: '서울특별시 서초구 방배천로18길 11',
   defaultPrimary: { dong: '103', ho: '1302' },
-  defaultSecondary: { dong: '111', ho: '1501' }
+  defaultSecondary: { dong: '111', ho: '1501' },
+  // 실거래가 화면 기본 평형 (전용면적 84㎡ 타입)
+  defaultArea: 84
 };
 
 export const QUICK_COMPLEXES = [
