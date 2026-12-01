@@ -34,7 +34,7 @@ import {
   dashboardItemId,
   makeItemKey
 } from './userLists.js';
-import { saveTradeKey, getTradeKey, hasTradeKey } from './tradeApi.js';
+import { saveTradeKey, getSavedTradeKey, hasTradeKey } from './tradeApi.js';
 import {
   initTradeView,
   showTradeComplex,
@@ -1244,7 +1244,7 @@ function setView(view) {
 /* ---------- 실거래가 API 키 모달 ---------- */
 
 function openTradeKeyModal() {
-  dom['input-trade-key'].value = getTradeKey();
+  dom['input-trade-key'].value = getSavedTradeKey();
   dom['trade-modal-backdrop'].hidden = false;
   dom['input-trade-key'].focus();
 }
@@ -1311,12 +1311,12 @@ function bindNewEvents() {
     }
     renderDashboard();
     if (state.view === 'trade') reloadTrade();
-    showToast(hasTradeKey() ? '실거래가 API 인증키를 저장했습니다.' : '실거래가 API 인증키를 삭제했습니다.');
+    showToast(getSavedTradeKey() ? '실거래가 API 인증키를 저장했습니다.' : '저장된 인증키를 삭제하고 기본 키를 사용합니다.');
   });
   dom['btn-clear-trade-key'].addEventListener('click', () => {
     saveTradeKey('');
     dom['input-trade-key'].value = '';
-    showToast('실거래가 API 인증키를 삭제했습니다.');
+    showToast('저장된 인증키를 삭제하고 기본 키를 사용합니다.');
   });
 }
 

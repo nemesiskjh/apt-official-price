@@ -8,6 +8,11 @@
 
 const TRADE_ENDPOINT =
   'https://apis.data.go.kr/1613000/RTMSDataSvcAptTradeDev/getRTMSDataSvcAptTradeDev';
+/**
+ * 기본 공공데이터포털 인증키 (V-World 기본키와 같은 방식으로 내장).
+ * 화면의 [실거래가 API 설정]에서 다른 키를 저장하면 그 키가 우선합니다.
+ */
+export const DEFAULT_TRADE_KEY = 'ca0e55da35269dc995c6b063a44b9e14f6b153a1c734db2b04d5b1a03df6479c';
 const STORAGE_KEY_TRADE = 'apt_trade_molit_key_v1';
 const STORAGE_CACHE = 'apt_trade_cache_v1';
 const PAGE_SIZE = 1000;
@@ -34,12 +39,18 @@ function normalizeServiceKey(raw) {
   return key;
 }
 
-export function getTradeKey() {
+/** 사용자가 저장한 키 (없으면 빈 문자열) */
+export function getSavedTradeKey() {
   try {
-    return normalizeServiceKey(localStorage.getItem(STORAGE_KEY_TRADE) || '');
+    return String(localStorage.getItem(STORAGE_KEY_TRADE) || '').trim();
   } catch {
     return '';
   }
+}
+
+/** 실제 호출에 쓰는 키: 사용자 저장 키 > 기본 키 */
+export function getTradeKey() {
+  return normalizeServiceKey(getSavedTradeKey() || DEFAULT_TRADE_KEY);
 }
 
 export function saveTradeKey(key) {
@@ -392,12 +403,30 @@ export async function loadComplexTrades(complex, months = 24, onProgress) {
   if (fatal) throw fatal;
 
   const failedMonths = yms.filter((_, i) => results[i] === null);
-  const trades = results
-    .filter(Boolean)
-    .flat()
+  const trades = dedupeTrades(results.filter(Boolean).flat())
     .sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : b.price - a.price));
 
   return { trades, months, failedMonths };
+}
+
+/**
+ * 동일 거래가 '동 정보 없음'/'동 정보 있음' 두 행으로 내려오는 경우(등기 후 동 정보 보완)가 있어
+ * 같은 계약일·금액·면적·층의 거래에 동 정보가 있는 행이 있으면 동 정보 없는 행은 제거한다.
+ */
+function dedupeTrades(trades) {
+  const groups = new Map();
+  for (const t of trades) {
+    const k = `${t.date}|${t.price}|${t.area}|${t.floor}|${t.cancelled ? 1 : 0}`;
+    const g = groups.get(k) || [];
+    g.push(t);
+    groups.set(k, g);
+  }
+  const out = [];
+  for (const g of groups.values()) {
+    const withDong = g.filter((t) => t.dong);
+    out.push(...(withDong.length ? withDong : g));
+  }
+  return out;
 }
 
 /** 거래 목록에서 전용면적 타입(㎡, 소수점 버림)별 건수 집계 */
