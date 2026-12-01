@@ -1,0 +1,284 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>아파트 공시가격 실시간 열람 | 롯데캐슬아르떼 및 전국 공동주택 조회</title>
+  <meta
+    name="description"
+    content="국토교통부 디지털트윈국토(V-World) 공공데이터를 실시간 연동하여 롯데캐슬아르떼(103동 1302호, 111동 1501호) 및 전국 아파트 동·호수별 최근 5년 공동주택 공시가격과 개별공시지가를 표와 차트로 확인하는 웹앱입니다."
+  />
+  <link
+    rel="stylesheet"
+    as="style"
+    crossorigin
+    href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css"
+  />
+  <link rel="stylesheet" href="./css/index.css" />
+</head>
+<body>
+  <!-- 상단 헤더 -->
+  <header class="site-header">
+    <div class="header-inner">
+      <div class="brand-group">
+        <div class="brand-mark" aria-hidden="true">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M3 21h18" />
+            <path d="M5 21V7l8-4v18" />
+            <path d="M19 21V11l-6-4" />
+            <path d="M9 9v.01" />
+            <path d="M9 13v.01" />
+            <path d="M9 17v.01" />
+          </svg>
+        </div>
+        <div class="brand-titles">
+          <h1 class="site-title">아파트 공시가격 실시간 열람</h1>
+          <p class="site-subtitle">국토교통부 브이월드(V-World) 공공데이터 실시간 연동 · 공동주택 공시가격 및 토지 개별공시지가</p>
+        </div>
+      </div>
+
+      <div class="header-actions">
+        <div id="api-status-badge" class="api-status-badge is-loading" role="status" aria-live="polite">
+          <span class="status-dot"></span>
+          <span id="api-status-text">공공데이터 연결 준비 중…</span>
+        </div>
+        <button type="button" id="btn-open-api-modal" class="btn btn-outline btn-sm">
+          API 설정
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- 메인 콘텐츠 -->
+  <main class="main-content">
+    <!-- 전국 아파트 검색 패널 -->
+    <section class="search-panel" aria-label="아파트 단지 검색">
+      <form id="apt-search-form" class="search-form-row" autocomplete="off">
+        <div class="search-input-wrap">
+          <span class="search-icon" aria-hidden="true">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="11" cy="11" r="8" />
+              <line x1="21" y1="21" x2="16.65" y2="16.65" />
+            </svg>
+          </span>
+          <input
+            type="text"
+            id="apt-search-input"
+            class="search-input"
+            placeholder="아파트 단지명 또는 지번·도로명 주소 입력 (예: 롯데캐슬아르떼, 반포자이, 은마아파트)"
+            aria-label="아파트 단지명 또는 주소 검색어"
+          />
+          <button type="button" id="btn-clear-search" class="search-clear-btn" aria-label="검색어 지우기" hidden>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <line x1="18" y1="6" x2="6" y2="18" />
+              <line x1="6" y1="6" x2="18" y2="18" />
+            </svg>
+          </button>
+        </div>
+        <button type="submit" id="btn-submit-search" class="btn btn-primary search-submit-btn">
+          단지 검색
+        </button>
+      </form>
+
+      <div class="quick-complex-row">
+        <span class="quick-label">빠른 단지 선택:</span>
+        <div id="quick-complex-chips" style="display:contents;"></div>
+      </div>
+
+      <!-- 실시간 검색 결과 드롭다운 -->
+      <div id="search-results-dropdown" class="search-results-dropdown" hidden>
+        <div class="search-results-header">
+          <span id="search-results-count">검색 결과</span>
+          <button type="button" id="btn-close-search-results" class="btn btn-subtle btn-sm">닫기</button>
+        </div>
+        <ul id="search-result-list" class="search-result-list"></ul>
+      </div>
+    </section>
+
+    <!-- 알림 / 오류 안내 배너 -->
+    <div id="alert-banner" class="alert-banner is-error" role="alert" hidden>
+      <div class="alert-banner-body">
+        <div id="alert-banner-title" class="alert-banner-title">조회 안내</div>
+        <div id="alert-banner-msg"></div>
+      </div>
+      <button type="button" id="btn-retry-load" class="btn btn-outline btn-sm">다시 시도</button>
+    </div>
+
+    <!-- 선택된 단지 정보 및 동·호수 컨트롤 -->
+    <section class="complex-control-card" aria-label="단지 및 동·호수 선택">
+      <div class="complex-header-top">
+        <div class="complex-identity">
+          <div class="complex-name-row">
+            <h2 id="complex-name-heading" class="complex-name">롯데캐슬아르떼 (방배롯데캐슬아르떼)</h2>
+            <span id="complex-unit-count-badge" class="complex-badge">실시간 조회 중…</span>
+          </div>
+          <p id="complex-address-text" class="complex-address-line">
+            <span>서울특별시 서초구 방배동 424-28</span>
+            <span class="complex-meta-sep">|</span>
+            <span>서울특별시 서초구 방배천로18길 11</span>
+          </p>
+        </div>
+
+        <div id="land-jiga-box" class="land-jiga-pill" hidden>
+          <div id="land-jiga-label" class="land-jiga-label">단지 토지 개별공시지가</div>
+          <div id="land-jiga-value" class="land-jiga-value tabular">-</div>
+        </div>
+      </div>
+
+      <!-- 기본 관심 세대 빠른 전환 바 (방배롯데캐슬아르떼 선택 시 표시) -->
+      <div id="featured-units-bar" class="featured-units-bar">
+        <span class="featured-bar-label">기본 지정 세대:</span>
+        <button type="button" id="btn-preset-both" class="unit-mode-btn is-active">
+          103동 1302호 + 111동 1501호 동시 비교
+        </button>
+        <button type="button" id="btn-preset-103" class="unit-mode-btn">
+          103동 1302호 단독
+        </button>
+        <button type="button" id="btn-preset-111" class="unit-mode-btn">
+          111동 1501호 단독
+        </button>
+      </div>
+
+      <!-- 동 / 호수 선택기 및 기간 설정 -->
+      <div class="selector-controls-grid">
+        <div class="control-field">
+          <label for="primary-dong-select" class="control-label">
+            <span><span class="series-dot primary"></span>조회 동 선택</span>
+          </label>
+          <select id="primary-dong-select" class="control-select" disabled>
+            <option>불러오는 중…</option>
+          </select>
+        </div>
+
+        <div class="control-field">
+          <label for="primary-ho-select" class="control-label">
+            <span>조회 호수 선택</span>
+          </label>
+          <select id="primary-ho-select" class="control-select" disabled>
+            <option>불러오는 중…</option>
+          </select>
+        </div>
+
+        <div class="control-field">
+          <label for="compare-dong-select" class="control-label">
+            <span><span class="series-dot secondary"></span>비교 동 (선택)</span>
+          </label>
+          <select id="compare-dong-select" class="control-select" disabled>
+            <option value="">선택 안 함 (단독 조회)</option>
+          </select>
+        </div>
+
+        <div class="control-field">
+          <label for="compare-ho-select" class="control-label">
+            <span>비교 호수 (선택)</span>
+          </label>
+          <select id="compare-ho-select" class="control-select" disabled>
+            <option value="">비교 동을 선택하세요</option>
+          </select>
+        </div>
+
+        <div class="control-field">
+          <span class="control-label">조회 기간</span>
+          <div id="year-range-group" class="segmented-group" role="group" aria-label="공시가격 조회 연수 선택">
+            <button type="button" class="segmented-btn" data-years="3">3년</button>
+            <button type="button" class="segmented-btn is-active" data-years="5">5년 (기본)</button>
+            <button type="button" class="segmented-btn" data-years="10">10년</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 핵심 요약 카드 -->
+    <section id="kpi-grid" class="kpi-grid" aria-label="선택 세대 최신 공시가격 요약"></section>
+
+    <!-- 차트 & 테이블 영역 -->
+    <div class="analysis-stack">
+      <!-- 최근 5년 그래프 차트 -->
+      <section class="section-card" aria-labelledby="chart-section-title">
+        <div class="section-card-header">
+          <div class="section-heading-group">
+            <h2 id="chart-section-title" class="section-title">최근 5년 공동주택 공시가격 추이</h2>
+            <p id="chart-section-desc" class="section-desc">국토교통부 매년 1월 1일 기준 공동주택 공시가격 시계열 차트</p>
+          </div>
+
+          <div style="display:flex;align-items:center;gap:0.85rem;flex-wrap:wrap;">
+            <div id="chart-legend-bar" class="chart-legend-bar"></div>
+            <div id="chart-type-group" class="segmented-group" style="height:34px;" role="group" aria-label="차트 종류">
+              <button type="button" class="segmented-btn is-active" data-chart-type="line">꺾은선</button>
+              <button type="button" class="segmented-btn" data-chart-type="bar">막대</button>
+            </div>
+          </div>
+        </div>
+
+        <div id="chart-stage" class="chart-stage">
+          <svg id="price-chart-svg" class="chart-svg" role="img" aria-label="연도별 공시가격 추이 그래프"></svg>
+          <div id="chart-tooltip" class="chart-tooltip" hidden></div>
+        </div>
+      </section>
+
+      <!-- 최근 5년 상세 데이터 테이블 -->
+      <section class="section-card" aria-labelledby="table-section-title">
+        <div class="section-card-header">
+          <div class="section-heading-group">
+            <h2 id="table-section-title" class="section-title">최근 5년 연도별 공시가격 상세표</h2>
+            <p class="section-desc">「부동산 가격공시에 관한 법률」에 따라 공시된 호별 공동주택가격 및 필지 개별공시지가</p>
+          </div>
+          <button type="button" id="btn-download-csv" class="btn btn-outline btn-sm">
+            CSV 다운로드
+          </button>
+        </div>
+
+        <div class="table-scroll-wrap">
+          <table class="price-table">
+            <thead id="price-table-head"></thead>
+            <tbody id="price-table-body"></tbody>
+          </table>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <!-- 하단 푸터 -->
+  <footer class="site-footer">
+    <div class="footer-inner">
+      <span>데이터 출처: 국토교통부 디지털트윈국토 브이월드(V-World) OpenAPI — 공동주택가격속성조회 · 개별공시지가속성조회</span>
+      <span>기준일: 매년 1월 1일 공시기준 (실시간 조회)</span>
+    </div>
+  </footer>
+
+  <!-- API 인증키 설정 모달 -->
+  <div id="api-modal-backdrop" class="modal-backdrop" hidden>
+    <div class="modal-dialog" role="dialog" aria-modal="true" aria-labelledby="api-modal-title">
+      <div class="modal-header">
+        <h3 id="api-modal-title" class="modal-title">브이월드(V-World) 공공데이터 API 설정</h3>
+        <button type="button" id="btn-close-api-modal" class="btn btn-subtle btn-sm">닫기</button>
+      </div>
+      <div class="modal-body">
+        <div>
+          <label for="input-vworld-key" class="control-label" style="margin-bottom:0.35rem;">OpenAPI 인증키</label>
+          <input type="text" id="input-vworld-key" class="modal-input" spellcheck="false" />
+        </div>
+        <div>
+          <label for="input-vworld-domain" class="control-label" style="margin-bottom:0.35rem;">등록 서비스 URL (domain 파라미터)</label>
+          <input
+            type="text"
+            id="input-vworld-domain"
+            class="modal-input"
+            placeholder="https://nemesiskjh.github.io"
+            spellcheck="false"
+          />
+          <p style="margin:0.4rem 0 0;font-size:0.77rem;color:var(--text-muted);">
+            브이월드 인증키 발급 시 입력한 서비스 URL입니다. 도메인 형식 불일치 시 자동으로 호환 형식을 탐색합니다.
+          </p>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" id="btn-reset-api-default" class="btn btn-subtle">기본값 복원</button>
+        <button type="button" id="btn-save-api-config" class="btn btn-primary">저장 및 재조회</button>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="./js/app.js"></script>
+</body>
+</html>
