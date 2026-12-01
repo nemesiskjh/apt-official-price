@@ -95,7 +95,8 @@
       <div class="quick-complex-row">
         <span class="quick-label">빠른 단지 선택:</span>
         <div id="quick-complex-chips" style="display:contents;"></div>
-        <button type="button" id="btn-reset-quick" class="quick-reset-btn" title="삭제한 기본 단지를 포함해 처음 목록으로 되돌립니다">↺ 기본 목록 복원</button>
+        <button type="button" id="btn-sync-settings" class="quick-reset-btn sync-btn" data-state="off" title="빠른 단지 선택·대시보드를 구글 시트(서버)에 저장">☁ 서버 저장: 설정 필요</button>
+        <button type="button" id="btn-reset-quick" class="quick-reset-btn" style="margin-left:0;" title="삭제한 기본 단지를 포함해 처음 목록으로 되돌립니다">↺ 기본 목록 복원</button>
       </div>
 
       <!-- 실시간 검색 결과 드롭다운 -->
@@ -431,6 +432,35 @@
       <div class="modal-footer">
         <button type="button" id="btn-clear-trade-key" class="btn btn-subtle">키 삭제</button>
         <button type="button" id="btn-save-trade-key" class="btn btn-primary">저장 및 조회</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 서버 저장(Google 시트) 설정 모달 -->
+  <div id="sync-modal-backdrop" class="modal-backdrop" hidden>
+    <div class="modal-dialog" role="dialog" aria-modal="true" aria-labelledby="sync-modal-title">
+      <div class="modal-header">
+        <h3 id="sync-modal-title" class="modal-title">서버 저장 설정 (Google 시트)</h3>
+        <button type="button" id="btn-close-sync-modal" class="btn btn-subtle btn-sm">닫기</button>
+      </div>
+      <div class="modal-body">
+        <div>
+          <label for="input-sync-url" class="control-label" style="margin-bottom:0.35rem;">Apps Script 웹앱 URL</label>
+          <input type="text" id="input-sync-url" class="modal-input" spellcheck="false" autocomplete="off" placeholder="https://script.google.com/macros/s/.../exec" />
+        </div>
+        <div>
+          <label for="input-sync-token" class="control-label" style="margin-bottom:0.35rem;">토큰 (선택)</label>
+          <input type="password" id="input-sync-token" class="modal-input" spellcheck="false" autocomplete="off" placeholder="Code.gs의 TOKEN 값을 설정한 경우에만 입력" />
+          <p style="margin:0.4rem 0 0;font-size:0.77rem;color:var(--text-muted);">
+            저장소의 <code>apps-script/Code.gs</code>를 구글 시트의 Apps Script에 붙여 넣고 웹앱으로 배포한 URL을 입력하세요.
+            빠른 단지 선택과 내 대시보드가 시트의 <code>data</code> 탭에 저장되며 모든 기기에서 같은 목록을 쓸 수 있습니다.
+          </p>
+          <p id="sync-modal-status" style="margin:0.4rem 0 0;font-size:0.77rem;color:var(--text-muted);"></p>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" id="btn-clear-sync" class="btn btn-subtle">연결 해제</button>
+        <button type="button" id="btn-save-sync" class="btn btn-primary">저장 및 동기화</button>
       </div>
     </div>
   </div>
