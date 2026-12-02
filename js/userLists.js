@@ -4,10 +4,10 @@
  * - 내 대시보드 카드: 공시가격(동·호수) 또는 실거래가(평형) 항목 추가 / 삭제
  */
 
-import { QUICK_COMPLEXES } from './vworldApi.js';
+import { QUICK_COMPLEXES, DEFAULT_DASHBOARD_ITEMS } from './vworldApi.js';
 
-const KEY_QUICK = 'apt_quick_complexes_v1';
-const KEY_DASH = 'apt_dashboard_items_v1';
+const KEY_QUICK = 'apt_quick_complexes_v2';
+const KEY_DASH = 'apt_dashboard_items_v2';
 
 function readJson(key) {
   try {
@@ -95,7 +95,7 @@ function dashKey(it) {
 export function getDashboardItems() {
   if (dashMemory) return dashMemory;
   const saved = readJson(KEY_DASH);
-  dashMemory = (saved || []).map((it) => ({ ...it, id: dashKey(it) }));
+  dashMemory = (saved || DEFAULT_DASHBOARD_ITEMS).map((it) => ({ ...it, id: dashKey(it) }));
   return dashMemory;
 }
 

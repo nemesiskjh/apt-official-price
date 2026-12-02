@@ -26,40 +26,36 @@ export const DEFAULT_COMPLEX = {
   defaultArea: 84
 };
 
+/** 기본 제공 단지 (빠른 단지 선택 · 내 대시보드 기본값) */
+export const HILLSTATE_CLASSYAN = {
+  id: 'singil-hillstate-classyan',
+  name: '힐스테이트 클래시안',
+  shortName: '힐스테이트 클래시안',
+  pnu: '1156013200149690000',
+  parcelAddr: '서울특별시 영등포구 신길동 4969',
+  roadAddr: '서울특별시 영등포구 신길로28길 9'
+};
+
+export const SINGIL_CENTRAL_XI = {
+  id: 'singil-central-xi',
+  name: '신길센트럴자이',
+  shortName: '신길센트럴자이',
+  pnu: '1156013200149640000',
+  parcelAddr: '서울특별시 영등포구 신길동 4964',
+  roadAddr: '서울특별시 영등포구 신길로29길 17'
+};
+
+/** 빠른 단지 선택 기본 목록: 롯데캐슬아르떼 + 힐스테이트 클래시안 103동 2001호 + 신길센트럴자이 111동 402호 */
 export const QUICK_COMPLEXES = [
   DEFAULT_COMPLEX,
-  {
-    id: 'banpo-xi',
-    name: '반포자이',
-    shortName: '반포자이',
-    pnu: '1165010700100200043',
-    parcelAddr: '서울특별시 서초구 반포동 20-43',
-    roadAddr: '서울특별시 서초구 신반포로 270'
-  },
-  {
-    id: 'raemian-firstige',
-    name: '래미안퍼스티지',
-    shortName: '래미안퍼스티지',
-    pnu: '1165010700100180001',
-    parcelAddr: '서울특별시 서초구 반포동 18-1',
-    roadAddr: '서울특별시 서초구 반포대로 275'
-  },
-  {
-    id: 'jamsil-lllz',
-    name: '잠실엘스',
-    shortName: '잠실엘스',
-    pnu: '1171010100100190000',
-    parcelAddr: '서울특별시 송파구 잠실동 19',
-    roadAddr: '서울특별시 송파구 올림픽로 99'
-  },
-  {
-    id: 'mapo-raemian-prugio',
-    name: '마포래미안푸르지오',
-    shortName: '마포래미안푸르지오',
-    pnu: '1144010100107770000',
-    parcelAddr: '서울특별시 마포구 아현동 777',
-    roadAddr: '서울특별시 마포구 마포대로 195'
-  }
+  { ...HILLSTATE_CLASSYAN, dong: '103', ho: '2001' },
+  { ...SINGIL_CENTRAL_XI, dong: '111', ho: '402' }
+];
+
+/** 내 대시보드 기본 카드 (공시가격) */
+export const DEFAULT_DASHBOARD_ITEMS = [
+  { ...HILLSTATE_CLASSYAN, kind: 'official', dong: '103', ho: '2001' },
+  { ...SINGIL_CENTRAL_XI, kind: 'official', dong: '111', ho: '402' }
 ];
 
 let resolvedWorkingDomain = null;
