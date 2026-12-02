@@ -43,6 +43,7 @@ import {
   fetchTradeSummary,
   areaTitle
 } from './tradeView.js';
+import { initTaxCalculator, updateTaxCalculatorContext } from './taxCalc.js';
 
 function escapeHtml(str) {
   return String(str ?? '')
@@ -769,6 +770,7 @@ async function refreshUnitSeriesData() {
     renderKpiCards();
     renderChartSection();
     renderTableSection();
+    syncTaxCalculator();
     updateFeaturedBarHighlight();
     syncStateToUrl();
 
@@ -1476,8 +1478,27 @@ function bindEvents() {
   });
 }
 
+function syncTaxCalculator() {
+  const valid = (state.datasets || []).filter(Boolean);
+  const extractLatest = (ds) => {
+    if (!ds?.series?.length) return null;
+    for (let i = ds.series.length - 1; i >= 0; i--) {
+      if (ds.series[i]?.price) {
+        return { label: ds.label, price: ds.series[i].price, year: ds.series[i].year };
+      }
+    }
+    return null;
+  };
+  updateTaxCalculatorContext({
+    primary: extractLatest(valid[0]),
+    compare: extractLatest(valid[1]),
+    complexName: state.activeComplex?.shortName || state.activeComplex?.name || ''
+  });
+}
+
 function bootstrap() {
   initDomRefs();
+  initTaxCalculator('tax-calc-section');
   chartInstance = new OfficialPriceChart(
     dom['chart-stage'],
     dom['price-chart-svg'],
