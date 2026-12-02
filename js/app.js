@@ -44,6 +44,7 @@ import {
   areaTitle
 } from './tradeView.js';
 import { initTaxCalculator, updateTaxCalculatorContext } from './taxCalc.js';
+import { initRegionView, activateRegionView } from './regionView.js';
 
 function escapeHtml(str) {
   return String(str ?? '')
@@ -156,8 +157,11 @@ function initDomRefs() {
     'btn-reset-quick',
     'tab-trade',
     'tab-official',
+    'tab-region',
     'view-official',
     'view-trade',
+    'view-region',
+    'search-panel-section',
     'dashboard-section',
     'dashboard-grid',
     'dashboard-count',
@@ -219,7 +223,7 @@ function parseUrlParamsIntoState() {
     // ignore
   }
   const initialView = viewParam || savedView;
-  if (initialView === 'trade' || initialView === 'official') state.view = initialView;
+  if (initialView === 'trade' || initialView === 'official' || initialView === 'region') state.view = initialView;
   if (Number.isFinite(areaParam) && areaParam > 0) state.pending.area = areaParam;
 
   if (pnu && /^\d{19}$/.test(pnu)) {
@@ -1205,19 +1209,32 @@ function openDashItem(item) {
 
 function applyViewUi() {
   const isTrade = state.view === 'trade';
+  const isOfficial = state.view === 'official';
+  const isRegion = state.view === 'region';
+
   dom['tab-trade'].classList.toggle('is-active', isTrade);
-  dom['tab-official'].classList.toggle('is-active', !isTrade);
+  dom['tab-official'].classList.toggle('is-active', isOfficial);
+  dom['tab-region'].classList.toggle('is-active', isRegion);
+
   dom['tab-trade'].setAttribute('aria-selected', String(isTrade));
-  dom['tab-official'].setAttribute('aria-selected', String(!isTrade));
+  dom['tab-official'].setAttribute('aria-selected', String(isOfficial));
+  dom['tab-region'].setAttribute('aria-selected', String(isRegion));
+
   dom['view-trade'].hidden = !isTrade;
-  dom['view-official'].hidden = isTrade;
+  dom['view-official'].hidden = !isOfficial;
+  dom['view-region'].hidden = !isRegion;
+
+  if (dom['search-panel-section']) dom['search-panel-section'].hidden = isRegion;
+  if (dom['dashboard-section']) dom['dashboard-section'].hidden = isRegion;
 }
 
 /** 현재 탭에 맞는 데이터를 (필요 시) 불러온다 */
 function activateView() {
   const pending = state.pending || {};
 
-  if (state.view === 'trade') {
+  if (state.view === 'region') {
+    activateRegionView();
+  } else if (state.view === 'trade') {
     state.pending = { units: pending.units || null };
     showTradeComplex(state.activeComplex, pending.area || null);
   } else {
@@ -1232,7 +1249,7 @@ function activateView() {
 }
 
 function setView(view) {
-  if (view !== 'official' && view !== 'trade') return;
+  if (view !== 'official' && view !== 'trade' && view !== 'region') return;
   state.view = view;
   try {
     localStorage.setItem(STORAGE_VIEW, view);
@@ -1253,7 +1270,7 @@ function openTradeKeyModal() {
 
 function bindNewEvents() {
   // 최상위 탭
-  [dom['tab-trade'], dom['tab-official']].forEach((tab) => {
+  [dom['tab-trade'], dom['tab-official'], dom['tab-region']].forEach((tab) => {
     tab.addEventListener('click', () => setView(tab.dataset.view));
   });
 
@@ -1499,6 +1516,7 @@ function syncTaxCalculator() {
 function bootstrap() {
   initDomRefs();
   initTaxCalculator('tax-calc-section');
+  initRegionView({ onToast: showToast });
   chartInstance = new OfficialPriceChart(
     dom['chart-stage'],
     dom['price-chart-svg'],

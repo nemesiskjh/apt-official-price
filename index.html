@@ -51,7 +51,7 @@
 
   <!-- 메인 콘텐츠 -->
   <main class="main-content">
-    <!-- 최상위 보기 전환: 실거래가 / 공시가격 -->
+    <!-- 최상위 보기 전환: 실거래가 / 공시가격 / 서울·경기 3D 지도 -->
     <nav class="view-tabs" role="tablist" aria-label="가격 종류 선택">
       <button type="button" id="tab-trade" class="view-tab" role="tab" data-view="trade" aria-selected="false">
         <span class="view-tab-title">실거래가</span>
@@ -61,10 +61,14 @@
         <span class="view-tab-title">공시가격</span>
         <span class="view-tab-desc">공동주택 동·호수별 공시가격</span>
       </button>
+      <button type="button" id="tab-region" class="view-tab" role="tab" data-view="region" aria-selected="false">
+        <span class="view-tab-title">서울·경기 3D 지도</span>
+        <span class="view-tab-desc">구·시별 3·5·10년 실거래 추이</span>
+      </button>
     </nav>
 
     <!-- 전국 아파트 검색 패널 -->
-    <section class="search-panel" aria-label="아파트 단지 검색">
+    <section id="search-panel-section" class="search-panel" aria-label="아파트 단지 검색">
       <form id="apt-search-form" class="search-form-row" autocomplete="off">
         <div class="search-input-wrap">
           <span class="search-icon" aria-hidden="true">
@@ -370,6 +374,136 @@
             </div>
           </section>
         </div>
+      </div>
+    </div>
+
+    <!-- 서울·경기 구별 3D 실거래가 지도 & 추이 대시보드 -->
+    <div id="view-region" class="view-panel" hidden>
+      <section class="section-card region-map-card" aria-label="서울·경기 구별 3D 실거래가 지도">
+        <div class="section-card-header region-map-header">
+          <div class="section-heading-group">
+            <h2 class="section-title">서울·경기 구별 실거래가 3D 지도</h2>
+            <p class="section-desc">
+              드래그로 3D 각도 회전 · 휠로 확대/축소 · 구/시를 클릭하면 아래에서 3·5·10년 추이를 볼 수 있습니다.
+              <span id="region-snapshot-meta" class="region-meta-pill"></span>
+            </p>
+          </div>
+          <div class="region-toolbar">
+            <div class="segmented-group" role="group" aria-label="지역 범위">
+              <button type="button" class="segmented-btn is-active" data-region-filter="seoul">서울 (25구)</button>
+              <button type="button" class="segmented-btn" data-region-filter="gyeonggi">경기 (42시·구)</button>
+              <button type="button" class="segmented-btn" data-region-filter="all">전체</button>
+            </div>
+            <div class="segmented-group" role="group" aria-label="가격 지표">
+              <button type="button" class="segmented-btn is-active" data-region-metric="avg84Price">84㎡ 평균</button>
+              <button type="button" class="segmented-btn" data-region-metric="avgPrice">전체 평균</button>
+              <button type="button" class="segmented-btn" data-region-metric="pyeongPrice">평당가</button>
+            </div>
+            <button type="button" id="btn-map-refresh" class="btn btn-outline btn-sm">실시간 최신화</button>
+          </div>
+        </div>
+
+        <div class="region-map-layout">
+          <div class="map3d-stage-wrap">
+            <canvas id="capital-3d-canvas" class="map3d-canvas" aria-label="서울 및 경기도 구별 실거래가 3D 지도"></canvas>
+            <div class="map3d-controls">
+              <button type="button" id="btn-map-3d" class="map3d-ctrl-btn" title="3D 입체 보기">3D</button>
+              <button type="button" id="btn-map-top" class="map3d-ctrl-btn" title="위에서 내려다보기">탑뷰</button>
+              <button type="button" id="btn-map-zoom-in" class="map3d-ctrl-btn" title="확대">+</button>
+              <button type="button" id="btn-map-zoom-out" class="map3d-ctrl-btn" title="축소">−</button>
+              <button type="button" id="btn-map-reset" class="map3d-ctrl-btn" title="카메라 초기화">↺</button>
+            </div>
+            <div class="map3d-legend">
+              <div class="map3d-legend-bar"></div>
+              <div id="region-legend-range" class="map3d-legend-range">
+                <span>낮음</span><span>높음</span>
+              </div>
+            </div>
+            <div id="map3d-tooltip" class="map3d-tooltip" hidden></div>
+          </div>
+
+          <aside class="region-rank-panel" aria-label="구별 실거래가 순위">
+            <div class="region-rank-head">
+              <input
+                type="search"
+                id="region-rank-search"
+                class="region-rank-input"
+                placeholder="구·시 이름 검색 (예: 강남, 분당, 과천)"
+                aria-label="구 또는 시 이름 검색"
+              />
+            </div>
+            <div id="region-rank-list" class="region-rank-list"></div>
+          </aside>
+        </div>
+      </section>
+
+      <!-- 선택 구/시 3·5·10년 추이 상세 대시보드 -->
+      <section class="complex-control-card region-detail-bar" aria-label="선택 지역 추이 기간 선택">
+        <div class="complex-header-top" style="margin-bottom:0;">
+          <div class="complex-identity">
+            <h2 id="region-detail-title" class="complex-name">서울특별시 서초구 실거래가 추이</h2>
+            <p class="complex-address-line">지도 또는 우측 목록에서 다른 구·시를 선택하면 실시간 공공데이터로 3·5·10년 추이를 집계합니다.</p>
+          </div>
+          <div class="segmented-group" role="group" aria-label="구별 실거래가 조회 기간">
+            <button type="button" class="segmented-btn is-active" data-region-years="3">3년</button>
+            <button type="button" class="segmented-btn" data-region-years="5">5년</button>
+            <button type="button" class="segmented-btn" data-region-years="10">10년</button>
+          </div>
+        </div>
+      </section>
+
+      <div id="region-trend-loading" class="trade-loading" hidden>
+        <span class="status-dot"></span><span id="region-trend-loading-text">구별 실거래가 불러오는 중…</span>
+      </div>
+
+      <div id="region-trend-alert" class="alert-banner is-error" role="alert" hidden>
+        <div class="alert-banner-body">
+          <div class="alert-banner-title">구별 실거래가 조회 안내</div>
+          <div id="region-trend-alert-msg"></div>
+        </div>
+      </div>
+
+      <section id="region-kpi-grid" class="kpi-grid region-kpi-grid" aria-label="선택 구 실거래가 요약"></section>
+
+      <div class="analysis-stack">
+        <section class="section-card" aria-labelledby="region-chart-title">
+          <div class="section-card-header">
+            <div class="section-heading-group">
+              <h2 id="region-chart-title" class="section-title">구별 실거래가 추이</h2>
+              <p id="region-chart-desc" class="section-desc">국토교통부 아파트 매매 실거래 월별 집계</p>
+            </div>
+            <div class="chart-legend-bar">
+              <span class="legend-item"><span class="series-dot primary"></span><span>월평균 가격</span></span>
+              <span class="legend-item"><span class="series-dot" style="background:#94a3b8;"></span><span>월 거래량</span></span>
+            </div>
+          </div>
+          <div id="region-chart-stage" class="chart-stage">
+            <svg id="region-chart-svg" class="chart-svg" role="img" aria-label="구별 실거래가 시계열 그래프"></svg>
+            <div id="region-chart-tooltip" class="chart-tooltip" hidden></div>
+          </div>
+        </section>
+
+        <section class="section-card" aria-labelledby="region-table-title">
+          <div class="section-card-header">
+            <div class="section-heading-group">
+              <h2 id="region-table-title" class="section-title">기간별 실거래가 상세표</h2>
+              <p class="section-desc">해제(취소) 거래 제외 · 전용 84㎡ 평균은 80~89㎡ 거래 평균(표본 부족 시 ㎡당 단가 환산)</p>
+            </div>
+            <div style="display:flex;align-items:center;gap:0.5rem;flex-wrap:wrap;">
+              <div class="segmented-group" style="height:34px;" role="group" aria-label="표 집계 단위">
+                <button type="button" class="segmented-btn is-active" data-region-table-mode="yearly">연도별</button>
+                <button type="button" class="segmented-btn" data-region-table-mode="monthly">월별</button>
+              </div>
+              <button type="button" id="btn-region-csv" class="btn btn-outline btn-sm">CSV 다운로드</button>
+            </div>
+          </div>
+          <div class="table-scroll-wrap">
+            <table class="price-table">
+              <thead id="region-table-head"></thead>
+              <tbody id="region-table-body"></tbody>
+            </table>
+          </div>
+        </section>
       </div>
     </div>
   </main>
