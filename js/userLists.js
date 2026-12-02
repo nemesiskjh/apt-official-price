@@ -9,13 +9,6 @@ import { QUICK_COMPLEXES } from './vworldApi.js';
 const KEY_QUICK = 'apt_quick_complexes_v1';
 const KEY_DASH = 'apt_dashboard_items_v1';
 
-let changeListener = () => {};
-
-/** 목록이 사용자 조작으로 바뀔 때마다 호출될 콜백 등록 (서버 동기화용) */
-export function onListsChanged(fn) {
-  changeListener = fn;
-}
-
 function readJson(key) {
   try {
     const raw = localStorage.getItem(key);
@@ -60,7 +53,6 @@ export function getQuickComplexes() {
 function persistQuick(list) {
   quickMemory = withKeys(list);
   writeJson(KEY_QUICK, quickMemory);
-  changeListener();
 }
 
 export function hasQuickComplex(item) {
@@ -86,7 +78,6 @@ export function resetQuickComplexes() {
   } catch {
     // ignore
   }
-  changeListener();
   return getQuickComplexes();
 }
 
@@ -111,7 +102,6 @@ export function getDashboardItems() {
 function persistDash(list) {
   dashMemory = list.map((it) => ({ ...it, id: dashKey(it) }));
   writeJson(KEY_DASH, dashMemory);
-  changeListener();
 }
 
 export function hasDashboardItem(item) {
@@ -131,29 +121,4 @@ export function removeDashboardItem(id) {
 
 export function dashboardItemId(item) {
   return dashKey(item);
-}
-
-/* -------------------------------------------------------------------------
- * 서버 동기화 연동
- * ---------------------------------------------------------------------- */
-
-/** 서버에 저장할 현재 목록 */
-export function getListsPayload() {
-  const strip = ({ id, ...rest }) => rest;
-  return {
-    quick: getQuickComplexes().map(strip),
-    dashboard: getDashboardItems().map(strip)
-  };
-}
-
-/** 서버에서 받은 목록으로 교체 (변경 콜백은 호출하지 않음) */
-export function replaceLists({ quick, dashboard }) {
-  if (quick) {
-    quickMemory = withKeys(quick);
-    writeJson(KEY_QUICK, quickMemory);
-  }
-  if (dashboard) {
-    dashMemory = dashboard.map((it) => ({ ...it, id: dashKey(it) }));
-    writeJson(KEY_DASH, dashMemory);
-  }
 }

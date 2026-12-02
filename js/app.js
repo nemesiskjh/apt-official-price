@@ -32,21 +32,8 @@ import {
   removeDashboardItem,
   hasDashboardItem,
   dashboardItemId,
-  makeItemKey,
-  onListsChanged,
-  getListsPayload,
-  replaceLists
+  makeItemKey
 } from './userLists.js';
-import {
-  getSyncUrl,
-  getSavedSyncUrl,
-  getSyncToken,
-  isSyncConfigured,
-  saveSyncConfig,
-  onSyncStatus,
-  markChanged,
-  startSync
-} from './cloudSync.js';
 import { saveTradeKey, getSavedTradeKey, hasTradeKey } from './tradeApi.js';
 import {
   initTradeView,
@@ -180,14 +167,6 @@ function initDomRefs() {
     'trade-modal-backdrop',
     'btn-close-trade-modal',
     'input-trade-key',
-    'btn-sync-settings',
-    'sync-modal-backdrop',
-    'btn-close-sync-modal',
-    'input-sync-url',
-    'input-sync-token',
-    'btn-clear-sync',
-    'btn-save-sync',
-    'sync-modal-status',
     'btn-clear-trade-key',
     'btn-save-trade-key',
     'toast'
@@ -1270,79 +1249,6 @@ function openTradeKeyModal() {
   dom['input-trade-key'].focus();
 }
 
-/* ---------- 서버 저장(Google 시트) ---------- */
-
-const SYNC_LABELS = {
-  off: '☁ 서버 저장: 설정 필요',
-  syncing: '☁ 저장 중…',
-  ok: '☁ 서버에 저장됨',
-  error: '☁ 서버 오류 (다시 시도)'
-};
-
-let lastSyncMessage = '';
-
-function renderSyncStatus(status, message = '') {
-  const btn = dom['btn-sync-settings'];
-  btn.dataset.state = status;
-  btn.textContent = SYNC_LABELS[status] || SYNC_LABELS.off;
-  btn.title = message || '빠른 단지 선택·대시보드를 구글 시트(서버)에 저장';
-  lastSyncMessage = message;
-  if (dom['sync-modal-status']) dom['sync-modal-status'].textContent = message;
-}
-
-function applyRemoteLists(remote) {
-  replaceLists(remote);
-  renderQuickComplexChips();
-  renderDashboard();
-  updateAddButtons();
-}
-
-async function runSync(toastOnApply = false) {
-  const applied = await startSync(getListsPayload, applyRemoteLists);
-  if (applied && toastOnApply) showToast('서버에 저장된 목록을 불러왔습니다.');
-}
-
-function openSyncModal() {
-  dom['input-sync-url'].value = getSavedSyncUrl() || getSyncUrl();
-  dom['input-sync-token'].value = getSyncToken();
-  dom['sync-modal-status'].textContent = lastSyncMessage;
-  dom['sync-modal-backdrop'].hidden = false;
-  dom['input-sync-url'].focus();
-}
-
-function bindSyncEvents() {
-  onSyncStatus(renderSyncStatus);
-  onListsChanged(markChanged);
-  dom['btn-sync-settings'].addEventListener('click', openSyncModal);
-  dom['btn-close-sync-modal'].addEventListener('click', () => {
-    dom['sync-modal-backdrop'].hidden = true;
-  });
-  dom['sync-modal-backdrop'].addEventListener('click', (e) => {
-    if (e.target === dom['sync-modal-backdrop']) dom['sync-modal-backdrop'].hidden = true;
-  });
-  dom['btn-save-sync'].addEventListener('click', async () => {
-    const url = dom['input-sync-url'].value.trim();
-    if (url && !/^https:\/\/script\.google(usercontent)?\.com\//.test(url)) {
-      dom['sync-modal-status'].textContent = 'Apps Script 웹앱 URL(https://script.google.com/...)을 입력하세요.';
-      return;
-    }
-    saveSyncConfig({ url, token: dom['input-sync-token'].value });
-    dom['sync-modal-status'].textContent = '동기화 중…';
-    await runSync(true);
-    if (dom['btn-sync-settings'].dataset.state === 'ok') {
-      dom['sync-modal-backdrop'].hidden = true;
-      showToast('서버 저장이 연결되었습니다.');
-    }
-  });
-  dom['btn-clear-sync'].addEventListener('click', () => {
-    saveSyncConfig({ url: '', token: '' });
-    dom['input-sync-url'].value = '';
-    dom['input-sync-token'].value = '';
-    renderSyncStatus(isSyncConfigured() ? 'ok' : 'off');
-    showToast('서버 연결을 해제했습니다. (이 브라우저에는 목록이 남아 있습니다)');
-  });
-}
-
 function bindNewEvents() {
   // 최상위 탭
   [dom['tab-trade'], dom['tab-official']].forEach((tab) => {
@@ -1605,7 +1511,6 @@ function bootstrap() {
   parseUrlParamsIntoState();
   bindEvents();
   bindNewEvents();
-  bindSyncEvents();
 
   // URL/기본값으로 정해진 동·호수는 공시가격 화면이 처음 열릴 때 적용
   state.pending = {
@@ -1623,9 +1528,6 @@ function bootstrap() {
   renderDashboard();
   updateAddButtons();
   activateView();
-
-  // 서버(구글 시트)에 저장된 목록이 있으면 불러오기
-  runSync(true);
 }
 
 document.addEventListener('DOMContentLoaded', bootstrap);

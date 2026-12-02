@@ -1688,8 +1688,3 @@ a:hover {
 #trade-kpi-grid {
   grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
 }
-
-.sync-btn { margin-left: auto; text-decoration: none; border: 1px solid var(--border-color, #d0d7de); border-radius: 999px; padding: 0.2rem 0.65rem; }
-.sync-btn[data-state="ok"] { color: #1a7f37; border-color: #1a7f37; }
-.sync-btn[data-state="error"] { color: #cf222e; border-color: #cf222e; }
-.sync-btn[data-state="syncing"] { color: var(--accent-primary); }
