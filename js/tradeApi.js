@@ -18,7 +18,7 @@ const STORAGE_CACHE = 'apt_trade_cache_v1';
 const PAGE_SIZE = 1000;
 const MAX_PAGES = 6;
 const CONCURRENCY = 5;
-const CACHE_MAX_ENTRIES = 600;
+const CACHE_MAX_ENTRIES = 1000;
 const SQM_PER_PYEONG = 3.305785;
 
 /* -------------------------------------------------------------------------

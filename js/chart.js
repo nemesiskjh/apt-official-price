@@ -194,19 +194,26 @@ export class OfficialPriceChart {
     }
     this.svg.appendChild(gridGroup);
 
-    // X-axis year labels
+    // X-axis year labels (20년 등 장기 조회 시 겹침 방지)
     const xGroup = svgEl('g');
+    const denseYears = years.length > 12;
+    const minLabelGap = denseYears ? 42 : 48;
+    const labelStep = Math.max(1, Math.ceil((years.length * minLabelGap) / Math.max(1, plotW)));
     years.forEach((yr, idx) => {
+      const isLast = idx === years.length - 1;
+      const isFirst = idx === 0;
+      if (!isLast && !isFirst && idx % labelStep !== 0) return;
+      if (!isLast && labelStep > 1 && years.length - 1 - idx < labelStep * 0.6) return;
       const x = xOfIndex(idx);
       const txt = svgEl('text', {
         x,
         y: height - 12,
         'text-anchor': 'middle',
-        fill: idx === years.length - 1 ? 'hsl(220, 36%, 15%)' : 'hsl(215, 14%, 46%)',
-        'font-size': '12.5',
-        'font-weight': idx === years.length - 1 ? '700' : '500'
+        fill: isLast ? 'hsl(220, 36%, 15%)' : 'hsl(215, 14%, 46%)',
+        'font-size': denseYears ? '11.5' : '12.5',
+        'font-weight': isLast ? '700' : '500'
       });
-      txt.textContent = `${yr}년`;
+      txt.textContent = denseYears ? String(yr) : `${yr}년`;
       xGroup.appendChild(txt);
     });
     this.svg.appendChild(xGroup);
@@ -226,12 +233,14 @@ export class OfficialPriceChart {
 
     const colors = [PRIMARY_COLOR, SECONDARY_COLOR];
     const grads = ['url(#grad-primary)', 'url(#grad-secondary)'];
+    const showPointLabels = years.length <= 10;
 
     if (chartType === 'bar') {
       const bandW = plotW / years.length;
       const seriesCount = validDatasets.length;
-      const barW = Math.min(36, Math.max(14, (bandW * 0.62) / seriesCount));
-      const gap = seriesCount > 1 ? 6 : 0;
+      const minBarW = denseYears ? 5 : 14;
+      const barW = Math.min(36, Math.max(minBarW, (bandW * 0.68) / seriesCount));
+      const gap = seriesCount > 1 ? (denseYears ? 2 : 6) : 0;
       const groupTotalW = seriesCount * barW + (seriesCount - 1) * gap;
 
       validDatasets.forEach((ds, sIdx) => {
@@ -248,13 +257,13 @@ export class OfficialPriceChart {
             y,
             width: barW,
             height: h,
-            rx: '4',
+            rx: denseYears ? '2' : '4',
             fill: colors[sIdx % colors.length],
             opacity: '0.9'
           });
           barGroup.appendChild(bar);
 
-          if (width >= 480 || seriesCount === 1) {
+          if (showPointLabels && (width >= 480 || seriesCount === 1)) {
             const valLabel = svgEl('text', {
               x: x + barW / 2,
               y: y - 7,
@@ -295,7 +304,7 @@ export class OfficialPriceChart {
               d: pathD,
               fill: 'none',
               stroke: colors[sIdx % colors.length],
-              'stroke-width': '2.8',
+              'stroke-width': denseYears ? '2.4' : '2.8',
               'stroke-linecap': 'round',
               'stroke-linejoin': 'round'
             })
@@ -303,19 +312,22 @@ export class OfficialPriceChart {
         }
 
         const dotGroup = svgEl('g');
-        pts.forEach((p) => {
+        pts.forEach((p, pIdx) => {
           dotGroup.appendChild(
             svgEl('circle', {
               cx: p.x,
               cy: p.y,
-              r: '5',
+              r: denseYears ? '3.5' : '5',
               fill: '#ffffff',
               stroke: colors[sIdx % colors.length],
-              'stroke-width': '2.8'
+              'stroke-width': denseYears ? '2.2' : '2.8'
             })
           );
 
-          // 데이터 포인트 금액 라벨 표시 (두 시리즈가 겹칠 경우 위/아래 오프셋 자동 분리)
+          // 데이터 포인트 금액 라벨 표시 (장기 조회 시 첫/끝 점만 표시해 겹침 방지)
+          const showThisLabel = showPointLabels || pIdx === 0 || pIdx === pts.length - 1;
+          if (!showThisLabel) return;
+
           let labelOffsetY = -11;
           if (validDatasets.length === 2) {
             const otherPt = validDatasets[1 - sIdx]?.series[p.idx];

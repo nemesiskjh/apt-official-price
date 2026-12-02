@@ -29,7 +29,8 @@ const PERIODS = [
   { months: 12, label: '1년' },
   { months: 24, label: '2년 (기본)' },
   { months: 36, label: '3년' },
-  { months: 60, label: '5년' }
+  { months: 60, label: '5년' },
+  { months: 120, label: '10년' }
 ];
 
 const view = {

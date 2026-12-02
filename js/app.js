@@ -246,7 +246,7 @@ function parseUrlParamsIntoState() {
     }
   }
 
-  if ([3, 5, 10].includes(years)) {
+  if ([3, 5, 10, 20].includes(years)) {
     state.yearCount = years;
   }
 }

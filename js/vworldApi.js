@@ -817,8 +817,19 @@ async function fetchSingleUnitYear(pnu, year, dongObj, hoObj) {
   return null;
 }
 
+async function runPool(items, limit, fn) {
+  let cursor = 0;
+  async function worker() {
+    while (cursor < items.length) {
+      const idx = cursor++;
+      await fn(items[idx]);
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
+}
+
 /**
- * 선택된 세대(1~2개)의 최근 N년(기본 5년) 공동주택 공시가격 시계열 조회
+ * 선택된 세대(1~2개)의 최근 N년(기본 5년, 최대 20년) 공동주택 공시가격 시계열 조회
  */
 export async function loadUnitsHistory(directory, unitRequests, yearCount = 5) {
   const { pnu, latestYear, totalCount } = directory;
@@ -826,16 +837,16 @@ export async function loadUnitsHistory(directory, unitRequests, yearCount = 5) {
 
   // 1,000세대 이하 단지는 연도당 1회 호출로 단지 전체 세대가 한 번에 수신됨 -> 동·호 변경 시 0ms 즉시 전환!
   if (totalCount <= 1000) {
-    await Promise.all(years.map((yr) => fetchAllComplexRowsForYear(pnu, yr, 2)));
+    await runPool(years, 6, (yr) => fetchAllComplexRowsForYear(pnu, yr, 2));
   } else {
     const tasks = [];
     for (const req of unitRequests) {
       if (!req?.dongObj || !req?.hoObj) continue;
       for (const yr of years) {
-        tasks.push(fetchSingleUnitYear(pnu, yr, req.dongObj, req.hoObj));
+        tasks.push({ yr, req });
       }
     }
-    await Promise.all(tasks);
+    await runPool(tasks, 6, ({ yr, req }) => fetchSingleUnitYear(pnu, yr, req.dongObj, req.hoObj));
   }
 
   return unitRequests.map((req) => {
@@ -896,31 +907,29 @@ export async function loadLandPriceMap(pnu, years = []) {
 
   const map = landPriceCache.get(pnu) || new Map();
   try {
-    // 연도별 개별 호출(병렬)로 오래된 연도만 반환되는 현상 방지
+    // 연도별 개별 호출(동시성 제한)로 오래된 연도만 반환되거나 20년 조회 시 과부하 방지
     const targetYears = years.length > 0 ? years : [getCurrentKstYear()];
-    await Promise.all(
-      targetYears.map(async (yr) => {
-        if (map.has(yr)) return;
-        const res = await vworldCall('/ned/data/getIndvdLandPriceAttr', {
-          pnu,
-          stdrYear: String(yr),
-          format: 'json',
-          numOfRows: '10',
-          pageNo: '1'
-        });
-        const fields = extractNedFields(res);
-        if (fields.length > 0) {
-          fields.sort((a, b) => String(b.stdrMt || '').localeCompare(String(a.stdrMt || '')));
-          const jiga = parseInt(String(fields[0].pblntfPclnd || '0').replace(/,/g, ''), 10);
-          if (jiga > 0) {
-            map.set(yr, {
-              jiga,
-              stdrMt: String(fields[0].stdrMt || '01').padStart(2, '0')
-            });
-          }
+    await runPool(targetYears, 6, async (yr) => {
+      if (map.has(yr)) return;
+      const res = await vworldCall('/ned/data/getIndvdLandPriceAttr', {
+        pnu,
+        stdrYear: String(yr),
+        format: 'json',
+        numOfRows: '10',
+        pageNo: '1'
+      });
+      const fields = extractNedFields(res);
+      if (fields.length > 0) {
+        fields.sort((a, b) => String(b.stdrMt || '').localeCompare(String(a.stdrMt || '')));
+        const jiga = parseInt(String(fields[0].pblntfPclnd || '0').replace(/,/g, ''), 10);
+        if (jiga > 0) {
+          map.set(yr, {
+            jiga,
+            stdrMt: String(fields[0].stdrMt || '01').padStart(2, '0')
+          });
         }
-      })
-    );
+      }
+    });
   } catch {
     // 개별공시지가 미제공 필지(대지권 미분리 등)인 경우 조용히 생략
   }

@@ -126,13 +126,15 @@ export class TradeChart {
     }
     this.svg.appendChild(grid);
 
-    // X 축: 개월 수에 따라 눈금 간격 조절
-    const stepMonths = months <= 12 ? 1 : months <= 24 ? 3 : months <= 48 ? 6 : 12;
+    // X 축: 개월 수와 화면 폭에 따라 눈금 간격 조절
+    const stepMonths =
+      months <= 12 ? 1 : months <= 24 ? 3 : months <= 48 ? 6 : months > 72 && width < 480 ? 24 : 12;
     const xg = svgEl('g');
     for (let i = 0; i < months; i += 1) {
       const d = new Date(startDate.getFullYear(), startDate.getMonth() + i, 1);
       const isJan = d.getMonth() === 0;
-      if (stepMonths === 12 ? !isJan : i % stepMonths !== 0) continue;
+      if (stepMonths === 24 ? !isJan || d.getFullYear() % 2 !== 0 : stepMonths === 12 ? !isJan : i % stepMonths !== 0)
+        continue;
       const x = xOf(d.getTime());
       const t = svgEl('text', {
         x,
