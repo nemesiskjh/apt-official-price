@@ -52,10 +52,16 @@ export const QUICK_COMPLEXES = [
   { ...SINGIL_CENTRAL_XI, dong: '111', ho: '402' }
 ];
 
-/** 내 대시보드 기본 카드 (공시가격) */
+/** 내 대시보드 기본 카드 (공시가격 + 실거래가) */
 export const DEFAULT_DASHBOARD_ITEMS = [
+  { ...DEFAULT_COMPLEX, kind: 'official', dong: '103', ho: '1302' },
+  { ...DEFAULT_COMPLEX, kind: 'official', dong: '111', ho: '1501' },
   { ...HILLSTATE_CLASSYAN, kind: 'official', dong: '103', ho: '2001' },
-  { ...SINGIL_CENTRAL_XI, kind: 'official', dong: '111', ho: '402' }
+  { ...SINGIL_CENTRAL_XI, kind: 'official', dong: '111', ho: '402' },
+  { ...DEFAULT_COMPLEX, kind: 'trade', area: 84 },
+  { ...DEFAULT_COMPLEX, kind: 'trade', area: 147 },
+  { ...HILLSTATE_CLASSYAN, kind: 'trade', area: 84 },
+  { ...SINGIL_CENTRAL_XI, kind: 'trade', area: 59 }
 ];
 
 let resolvedWorkingDomain = null;

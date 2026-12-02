@@ -7,7 +7,7 @@
 import { QUICK_COMPLEXES, DEFAULT_DASHBOARD_ITEMS } from './vworldApi.js';
 
 const KEY_QUICK = 'apt_quick_complexes_v2';
-const KEY_DASH = 'apt_dashboard_items_v2';
+const KEY_DASH = 'apt_dashboard_items_v3';
 
 function readJson(key) {
   try {
