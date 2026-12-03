@@ -217,11 +217,14 @@ function renderKpis(rows) {
     </article>`;
 
   const perPyeong = (t) => Math.round(t.price / sqmToPyeong(t.area) / 10_000);
+  const now = new Date();
+  const c3Date = new Date(now.getFullYear(), now.getMonth() - 3, now.getDate());
+  const recent3Range = `${c3Date.getFullYear()}.${String(c3Date.getMonth() + 1).padStart(2, '0')}~${now.getFullYear()}.${String(now.getMonth() + 1).padStart(2, '0')}`;
 
   grid.innerHTML = [
     card(
       '<span class="series-dot primary"></span>최근 실거래가',
-      `<span class="kpi-price-kor tabular">${formatKoreanWon(L.price)}</span><span class="kpi-price-year">${formatDate(L.date)}</span>`,
+      `<span class="kpi-price-kor tabular">${formatKoreanWon(L.price)}</span><span class="kpi-price-year">${formatDate(L.date)} 계약</span>`,
       `${esc(dongFloor(L))} · 전용 ${L.area.toFixed(2)}㎡ · 평당 ${perPyeong(L).toLocaleString('ko-KR')}만 원`,
       `<div class="kpi-metric-pair"><span class="kpi-metric-label">직전 거래 대비</span>${deltaBadge(L.price, s.prev?.price)}</div>`
     ),
@@ -230,7 +233,7 @@ function renderKpis(rows) {
       s.recentAvg
         ? `<span class="kpi-price-kor tabular">${formatKoreanWon(Math.round(s.recentAvg))}</span><span class="kpi-price-year">${s.recentCount}건</span>`
         : '<span class="kpi-price-kor tabular">거래 없음</span>',
-      '',
+      `기준 기간: ${recent3Range}`,
       `<div class="kpi-metric-pair"><span class="kpi-metric-label">직전 3개월 대비</span>${deltaBadge(s.recentAvg, s.beforeAvg)}</div>`
     ),
     card(
@@ -250,8 +253,11 @@ function renderKpis(rows) {
 
 function renderChart(rows) {
   const valid = rows.filter((t) => !t.cancelled);
+  const latestDate = valid[0]?.date ? formatDate(valid[0].date) : '';
+  const oldestDate = valid[valid.length - 1]?.date ? formatDate(valid[valid.length - 1].date) : '';
+  const rangeTxt = oldestDate && latestDate ? `기준 기간: ${oldestDate}~${latestDate} · ` : '';
   $('trade-chart-title').textContent = `최근 ${view.months % 12 === 0 ? `${view.months / 12}년` : `${view.months}개월`} 실거래가 추이 · ${areaTitle(view.area)}`;
-  $('trade-chart-desc').textContent = `개별 실거래(점)와 월평균(선) · 총 ${valid.length}건 · 해제(취소) 거래 제외`;
+  $('trade-chart-desc').textContent = `${rangeTxt}개별 실거래(점)와 월평균(선) · 총 ${valid.length}건 · 해제(취소) 거래 제외`;
   view.chart.render(valid, view.months);
 }
 
@@ -306,8 +312,10 @@ function renderAll() {
     view.area = (pref || best)?.group ?? null;
   }
 
+  const validAll = inRange.filter((t) => !t.cancelled);
+  const latestAllDate = validAll[0]?.date ? formatDate(validAll[0].date) : '';
   $('trade-count-badge').textContent = groups.length
-    ? `${groups.length}개 평형 · 최근 ${view.months}개월 ${inRange.filter((t) => !t.cancelled).length}건`
+    ? `${groups.length}개 평형 · 최근 ${view.months}개월 ${validAll.length}건${latestAllDate ? ` (최신 계약 ${latestAllDate})` : ''}`
     : '거래 내역 없음';
 
   renderAreaChips(groups);

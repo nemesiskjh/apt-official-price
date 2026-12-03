@@ -72,6 +72,7 @@ export class Capital3DMap {
     this.filter = 'seoul'; // 'seoul' | 'gyeonggi' | 'all'
     this.selectedId = null;
     this.hoveredId = null;
+    this.periodLabel = '';
 
     // 3D 카메라 상태 (현재값 & 목표값으로 부드러운 감쇠 애니메이션)
     this.cam = { yaw: -0.22, pitch: 0.82, zoom: 1.0, panX: 0, panY: 0 };
@@ -100,6 +101,10 @@ export class Capital3DMap {
     this.allRegions = regions || [];
     this.stats = stats || {};
     this._applyFilter(true);
+  }
+
+  setPeriodLabel(label) {
+    this.periodLabel = label || '';
   }
 
   updateStats(stats) {
@@ -204,12 +209,12 @@ export class Capital3DMap {
     // 원근 투영
     const camDist = 4.6;
     const depth = camDist - pz;
-    const fov = Math.min(W, H) * 0.48 * zoom;
+    const fov = Math.min(W, H) * 1.85 * zoom;
     const persp = fov / Math.max(0.6, depth);
 
     return {
       sx: W * 0.5 + panX + rx * persp,
-      sy: H * 0.54 + panY - py * persp,
+      sy: H * 0.56 + panY - py * persp,
       depth
     };
   }
@@ -320,17 +325,18 @@ export class Capital3DMap {
       ctx.stroke();
     }
 
-    // 구/시별 깊이 정렬 (뒤 -> 앞)
+    // 구/시별 깊이 정렬 (뒤 -> 앞, 바닥 중심 기준으로 정렬하여 높은 기둥의 앞뒤 왜곡 방지)
     const items = this.visibleRegions.map((r) => {
       const [cx, cz] = this._toWorld(r.center[0], r.center[1]);
       const h = this.heights.get(r.id) ?? 0.03;
+      const baseProj = this._project(cx, 0, cz, W, H);
       const cProj = this._project(cx, h, cz, W, H);
       const val = this._metricValue(r.id);
       const norm = val > 0 ? (val - minVal) / Math.max(1, maxVal - minVal) : 0;
-      return { r, cx, cz, h, cProj, val, norm };
+      return { r, cx, cz, h, baseDepth: baseProj.depth, cProj, val, norm };
     });
 
-    items.sort((a, b) => b.cProj.depth - a.cProj.depth);
+    items.sort((a, b) => b.baseDepth - a.baseDepth);
     this.hitPolys = [];
 
     // 3D 기둥(측면 + 상단면) 렌더링
@@ -356,7 +362,6 @@ export class Capital3DMap {
           const t0 = topPts[i], t1 = topPts[i + 1];
           // 화면상 방향성으로 음영 계산
           const dx = t1.sx - t0.sx;
-          const dy = t1.sy - t0.sy;
           const shade = dx >= 0 ? 0.58 : 0.74;
           const boosted = isSelected ? shade * 1.18 : isHovered ? shade * 1.12 : shade;
 
@@ -368,6 +373,16 @@ export class Capital3DMap {
           ctx.lineTo(t0.sx, t0.sy);
           ctx.closePath();
           ctx.fill();
+
+          this.hitPolys.push({
+            region: r,
+            pts: [
+              [b0.sx, b0.sy],
+              [b1.sx, b1.sy],
+              [t1.sx, t1.sy],
+              [t0.sx, t0.sy]
+            ]
+          });
         }
 
         // 상단면(Top Face)
@@ -396,7 +411,7 @@ export class Capital3DMap {
       }
     }
 
-    // 3D 플로팅 라벨 (구 이름 + 가격) — 충돌 회피 우선순위 적용
+    // 3D 플로팅 라벨 (구 이름 + 가격) — 충돌 회피 오프셋 탐색 포함
     const labelCandidates = [...items].sort((a, b) => {
       if (a.r.id === this.selectedId) return -1;
       if (b.r.id === this.selectedId) return 1;
@@ -407,8 +422,18 @@ export class Capital3DMap {
     });
 
     const placedBoxes = [];
-    const padX = this.filter === 'seoul' ? 2 : 4;
-    const padY = this.filter === 'seoul' ? 1 : 3;
+    const padX = this.filter === 'seoul' ? 1 : 2;
+    const padY = this.filter === 'seoul' ? 1 : 2;
+    const offsets = [
+      [0, 0],
+      [0, -18],
+      [24, -10],
+      [-24, -10],
+      [0, 18],
+      [28, 8],
+      [-28, 8],
+      [0, -32]
+    ];
 
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
@@ -417,33 +442,59 @@ export class Capital3DMap {
       const { r, cProj, val } = item;
       const isSelected = r.id === this.selectedId;
       const isHovered = r.id === this.hoveredId;
-      const sx = cProj.sx;
-      const sy = cProj.sy - (isSelected ? 10 : 6);
-      if (sx < 24 || sx > W - 24 || sy < 18 || sy > H - 18) continue;
+      const anchorX = cProj.sx;
+      const anchorY = cProj.sy - (isSelected ? 10 : 6);
+      if (anchorX < 18 || anchorX > W - 18 || anchorY < 14 || anchorY > H - 14) continue;
 
       const nameTxt = r.shortName || r.name;
       const priceTxt = shortPriceLabel(val, this.metric);
 
-      const fontSize = isSelected || isHovered ? 11.5 : this.filter === 'seoul' ? 10.5 : 10;
+      const fontSize = isSelected || isHovered ? 11.5 : this.filter === 'seoul' ? 10 : 9.5;
       ctx.font = `700 ${fontSize}px -apple-system, BlinkMacSystemFont, "Pretendard", sans-serif`;
       const w1 = ctx.measureText(nameTxt).width;
       ctx.font = `600 ${fontSize - 0.5}px -apple-system, BlinkMacSystemFont, "Pretendard", sans-serif`;
       const w2 = ctx.measureText(priceTxt).width;
-      const boxW = Math.max(w1, w2) + 10;
-      const boxH = fontSize * 2 + 7;
+      const boxW = Math.max(w1, w2) + 9;
+      const boxH = fontSize * 2 + 6;
 
-      const rect = { x0: sx - boxW / 2 - padX, y0: sy - boxH / 2 - padY, x1: sx + boxW / 2 + padX, y1: sy + boxH / 2 + padY };
-      if (!isSelected && !isHovered) {
-        const collides = placedBoxes.some(
-          (b) => !(rect.x1 < b.x0 || rect.x0 > b.x1 || rect.y1 < b.y0 || rect.y0 > b.y1)
-        );
-        if (collides) continue;
+      let chosen = null;
+      for (const [ox, oy] of offsets) {
+        const sx = anchorX + ox;
+        const sy = anchorY + oy;
+        if (sx - boxW / 2 < 6 || sx + boxW / 2 > W - 6 || sy - boxH / 2 < 6 || sy + boxH / 2 > H - 6) {
+          continue;
+        }
+        const rect = {
+          x0: sx - boxW / 2 - padX,
+          y0: sy - boxH / 2 - padY,
+          x1: sx + boxW / 2 + padX,
+          y1: sy + boxH / 2 + padY
+        };
+        if (
+          isSelected ||
+          isHovered ||
+          !placedBoxes.some((b) => !(rect.x1 < b.x0 || rect.x0 > b.x1 || rect.y1 < b.y0 || rect.y0 > b.y1))
+        ) {
+          chosen = { sx, sy, ox, oy, rect };
+          break;
+        }
       }
-      placedBoxes.push(rect);
+      if (!chosen) continue;
+      placedBoxes.push(chosen.rect);
+
+      // 오프셋 이동된 라벨은 기둥 중심과 얇은 선으로 연결
+      if (chosen.ox !== 0 || chosen.oy !== 0) {
+        ctx.strokeStyle = 'rgba(226, 232, 240, 0.45)';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(anchorX, anchorY);
+        ctx.lineTo(chosen.sx, chosen.sy);
+        ctx.stroke();
+      }
 
       // 반투명 라벨 알약 배경
-      const rx = sx - boxW / 2;
-      const ry = sy - boxH / 2;
+      const rx = chosen.sx - boxW / 2;
+      const ry = chosen.sy - boxH / 2;
       ctx.fillStyle = isSelected
         ? 'rgba(254, 240, 138, 0.96)'
         : isHovered
@@ -463,11 +514,11 @@ export class Capital3DMap {
 
       ctx.fillStyle = isSelected || isHovered ? '#0f172a' : '#f8fafc';
       ctx.font = `700 ${fontSize}px -apple-system, BlinkMacSystemFont, "Pretendard", sans-serif`;
-      ctx.fillText(nameTxt, sx, sy - fontSize * 0.48);
+      ctx.fillText(nameTxt, chosen.sx, chosen.sy - fontSize * 0.48);
 
       ctx.fillStyle = isSelected ? '#b45309' : isHovered ? '#0369a1' : '#93c5fd';
       ctx.font = `600 ${fontSize - 0.5}px -apple-system, BlinkMacSystemFont, "Pretendard", sans-serif`;
-      ctx.fillText(priceTxt, sx, sy + fontSize * 0.55);
+      ctx.fillText(priceTxt, chosen.sx, chosen.sy + fontSize * 0.55);
     }
   }
 
@@ -491,6 +542,7 @@ export class Capital3DMap {
     const rect = this.canvas.getBoundingClientRect();
     const x = clientX - rect.left;
     const y = clientY - rect.top;
+    const periodTxt = st?.periodLabel || this.periodLabel;
 
     this.tooltip.innerHTML = `
       <div class="map3d-tt-title">${region.sido === 'seoul' ? '서울특별시' : '경기도'} ${region.name}</div>
@@ -499,7 +551,8 @@ export class Capital3DMap {
           ? `<div class="map3d-tt-row"><span>전용 84㎡ 평균</span><strong>${formatKoreanWon(st.avg84Price)}</strong></div>
              <div class="map3d-tt-row"><span>전체 거래 평균</span><strong>${formatKoreanWon(st.avgPrice)}</strong></div>
              <div class="map3d-tt-row"><span>평당 단가</span><strong>${Math.round(st.pyeongPrice / 10000).toLocaleString('ko-KR')}만원/평</strong></div>
-             <div class="map3d-tt-row"><span>최근 거래건수</span><strong>${st.count.toLocaleString('ko-KR')}건</strong></div>`
+             <div class="map3d-tt-row"><span>최근 거래건수</span><strong>${st.count.toLocaleString('ko-KR')}건</strong></div>
+             ${periodTxt ? `<div class="map3d-tt-row"><span>집계 기준</span><strong>${periodTxt}</strong></div>` : ''}`
           : '<div class="map3d-tt-row"><span>최근 거래 데이터 없음</span></div>'
       }
       <div class="map3d-tt-hint">클릭하여 3·5·10년 추이 보기</div>

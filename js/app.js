@@ -151,6 +151,7 @@ function initDomRefs() {
     'api-modal-backdrop',
     'btn-close-api-modal',
     'input-vworld-key',
+    'vworld-key-status',
     'input-vworld-domain',
     'btn-reset-api-default',
     'btn-save-api-config',
@@ -172,6 +173,7 @@ function initDomRefs() {
     'trade-modal-backdrop',
     'btn-close-trade-modal',
     'input-trade-key',
+    'trade-key-status',
     'btn-clear-trade-key',
     'btn-save-trade-key',
     'toast'
@@ -527,7 +529,10 @@ function renderComplexHeader() {
   const latestLand = latestYr ? state.landPriceMap.get(latestYr) : null;
   if (latestLand?.jiga) {
     dom['land-jiga-box'].hidden = false;
-    dom['land-jiga-label'].textContent = `${latestYr}년 단지 토지 개별공시지가`;
+    const landMt = latestLand.stdrMt || '01';
+    const landDateTxt = `${latestYr}.${landMt}.01 기준`;
+    const pubTxt = latestLand.pblntfDe ? ` (공시 ${latestLand.pblntfDe.replace(/-/g, '.')})` : '';
+    dom['land-jiga-label'].textContent = `단지 토지 개별공시지가 (${landDateTxt}${pubTxt})`;
     dom['land-jiga-value'].textContent = `${latestLand.jiga.toLocaleString('ko-KR')}원/㎡`;
   } else {
     dom['land-jiga-box'].hidden = true;
@@ -563,6 +568,10 @@ function renderKpiCards() {
         multiYearHtml = `<span class="delta-badge ${cls} tabular">${oldestPt.year}년 대비 ${arrow}${Math.abs(pct).toFixed(1)}%</span>`;
       }
 
+      const refDateTxt = latestPt?.year
+        ? `${latestPt.year}.${latestPt.stdrMt || '01'}.01 기준`
+        : '';
+
       return `
         <article class="kpi-card">
           <div class="kpi-card-top">
@@ -575,9 +584,9 @@ function renderKpiCards() {
           <div>
             <div class="kpi-price-main">
               <span class="kpi-price-kor tabular">${escapeHtml(latestPriceStr)}</span>
-              <span class="kpi-price-year">${latestPt?.year ? `${latestPt.year}.01.01 기준` : ''}</span>
+              <span class="kpi-price-year">${refDateTxt}</span>
             </div>
-            ${exactWonStr ? `<div class="price-sub-won tabular" style="margin-top:4px;">정확 공시가: ${escapeHtml(exactWonStr)}</div>` : ''}
+            ${exactWonStr ? `<div class="price-sub-won tabular" style="margin-top:4px;">정확 공시가: ${escapeHtml(exactWonStr)}${latestPt?.lastUpdtDt ? ` · 갱신 ${escapeHtml(latestPt.lastUpdtDt.replace(/-/g, '.'))}` : ''}</div>` : ''}
           </div>
           <div class="kpi-metrics-foot">
             <div class="kpi-metric-pair">
@@ -678,7 +687,7 @@ function renderTableSection() {
               ${gap !== null ? formatKoreanWon(gap) : '-'}
             </td>
             <td class="tabular">
-              ${land?.jiga ? `${land.jiga.toLocaleString('ko-KR')}원/㎡` : '-'}
+              ${land?.jiga ? `${land.jiga.toLocaleString('ko-KR')}원/㎡<span class="price-sub-won">${p1.year}.${land.stdrMt || '01'}.01 기준</span>` : '-'}
             </td>
           </tr>
         `;
@@ -723,7 +732,7 @@ function renderTableSection() {
               ${perSqm ? `<span class="price-sub-won">${perSqm.toLocaleString('ko-KR')}원/㎡</span>` : ''}
             </td>
             <td class="tabular">
-              ${land?.jiga ? `${land.jiga.toLocaleString('ko-KR')}원/㎡` : '-'}
+              ${land?.jiga ? `${land.jiga.toLocaleString('ko-KR')}원/㎡<span class="price-sub-won">${pt.year}.${land.stdrMt || '01'}.01 기준</span>` : '-'}
             </td>
           </tr>
         `;
@@ -1118,7 +1127,7 @@ function dashBodyHtml(item) {
   if (!latest) return '<div class="dash-error">공시가격 정보가 없습니다.</div>';
   return `
     <div class="dash-price tabular">${escapeHtml(formatKoreanWon(latest.price))}</div>
-    <div class="dash-meta">${latest.year}.01.01 기준${area ? ` · 전용 ${area.toFixed(2)}㎡` : ''}${floorNm ? ` · ${escapeHtml(floorNm)}층` : ''}</div>
+    <div class="dash-meta">${latest.year}.${latest.stdrMt || '01'}.01 기준${area ? ` · 전용 ${area.toFixed(2)}㎡` : ''}${floorNm ? ` · ${escapeHtml(floorNm)}층` : ''}</div>
     <div class="dash-foot">${formatCompactPctBadge(latest.yoyPct ?? null)}<span class="dash-sub-metric">전년 대비</span></div>`;
 }
 
@@ -1262,8 +1271,17 @@ function setView(view) {
 
 /* ---------- 실거래가 API 키 모달 ---------- */
 
+function updateTradeKeyStatus() {
+  if (!dom['trade-key-status']) return;
+  const hasCustom = Boolean(getSavedTradeKey());
+  dom['trade-key-status'].textContent = hasCustom
+    ? '현재 상태: 사용자 인증키 저장됨 (보안상 표시하지 않음 · 변경 시에만 새 키 입력)'
+    : '현재 상태: 기본 제공 인증키 사용 중 (보안상 표시하지 않음)';
+}
+
 function openTradeKeyModal() {
-  dom['input-trade-key'].value = getSavedTradeKey();
+  dom['input-trade-key'].value = '';
+  updateTradeKeyStatus();
   dom['trade-modal-backdrop'].hidden = false;
   dom['input-trade-key'].focus();
 }
@@ -1317,24 +1335,33 @@ function bindNewEvents() {
 
   // 실거래가 API 키 모달
   dom['btn-close-trade-modal'].addEventListener('click', () => {
+    dom['input-trade-key'].value = '';
     dom['trade-modal-backdrop'].hidden = true;
   });
   dom['trade-modal-backdrop'].addEventListener('click', (e) => {
-    if (e.target === dom['trade-modal-backdrop']) dom['trade-modal-backdrop'].hidden = true;
+    if (e.target === dom['trade-modal-backdrop']) {
+      dom['input-trade-key'].value = '';
+      dom['trade-modal-backdrop'].hidden = true;
+    }
   });
   dom['btn-save-trade-key'].addEventListener('click', () => {
-    saveTradeKey(dom['input-trade-key'].value);
+    const entered = dom['input-trade-key'].value.trim();
+    if (entered) {
+      saveTradeKey(entered);
+    }
+    dom['input-trade-key'].value = '';
     dom['trade-modal-backdrop'].hidden = true;
     for (const [id, c] of [...dashCache.entries()]) {
       if (id.startsWith('trade:') && c.status === 'error') dashCache.delete(id);
     }
     renderDashboard();
     if (state.view === 'trade') reloadTrade();
-    showToast(getSavedTradeKey() ? '실거래가 API 인증키를 저장했습니다.' : '저장된 인증키를 삭제하고 기본 키를 사용합니다.');
+    showToast(entered ? '새 실거래가 API 인증키를 저장했습니다.' : '기존 실거래가 API 인증키 설정을 유지합니다.');
   });
   dom['btn-clear-trade-key'].addEventListener('click', () => {
     saveTradeKey('');
     dom['input-trade-key'].value = '';
+    updateTradeKeyStatus();
     showToast('저장된 인증키를 삭제하고 기본 키를 사용합니다.');
   });
 }
@@ -1457,19 +1484,30 @@ function bindEvents() {
   dom['btn-download-csv'].addEventListener('click', downloadCsv);
 
   // API 인증키 모달
+  const updateVworldKeyStatus = () => {
+    if (!dom['vworld-key-status']) return;
+    const cfg = getApiConfig();
+    dom['vworld-key-status'].textContent = cfg.isCustom
+      ? '현재 상태: 사용자 인증키 저장됨 (보안상 표시하지 않음 · 변경 시에만 새 키 입력)'
+      : '현재 상태: 기본 제공 인증키 사용 중 (보안상 표시하지 않음)';
+  };
+
   dom['btn-open-api-modal'].addEventListener('click', () => {
     const cfg = getApiConfig();
-    dom['input-vworld-key'].value = cfg.key;
+    dom['input-vworld-key'].value = '';
     dom['input-vworld-domain'].value = cfg.domain;
+    updateVworldKeyStatus();
     dom['api-modal-backdrop'].hidden = false;
   });
 
   dom['btn-close-api-modal'].addEventListener('click', () => {
+    dom['input-vworld-key'].value = '';
     dom['api-modal-backdrop'].hidden = true;
   });
 
   dom['api-modal-backdrop'].addEventListener('click', (e) => {
     if (e.target === dom['api-modal-backdrop']) {
+      dom['input-vworld-key'].value = '';
       dom['api-modal-backdrop'].hidden = true;
     }
   });
@@ -1478,12 +1516,16 @@ function bindEvents() {
     resetApiConfig();
     clearDataCache();
     const cfg = getApiConfig();
-    dom['input-vworld-key'].value = cfg.key;
+    dom['input-vworld-key'].value = '';
     dom['input-vworld-domain'].value = cfg.domain;
+    updateVworldKeyStatus();
+    showToast('브이월드 API 설정을 기본값으로 복원했습니다.');
   });
 
   dom['btn-save-api-config'].addEventListener('click', () => {
-    saveApiConfig(dom['input-vworld-key'].value, dom['input-vworld-domain'].value);
+    const enteredKey = dom['input-vworld-key'].value.trim();
+    saveApiConfig(enteredKey, dom['input-vworld-domain'].value);
+    dom['input-vworld-key'].value = '';
     clearDataCache();
     dom['api-modal-backdrop'].hidden = true;
     selectComplex(state.activeComplex, {
@@ -1492,6 +1534,7 @@ function bindEvents() {
       compareDong: state.compareDong,
       compareHo: state.compareHo
     });
+    showToast(enteredKey ? '새 브이월드 API 인증키를 저장했습니다.' : '브이월드 API 도메인 설정을 저장했습니다.');
   });
 }
 

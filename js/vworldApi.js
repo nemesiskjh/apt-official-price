@@ -94,7 +94,6 @@ export function saveApiConfig(key, domain) {
     const cleanKey = (key || '').trim();
     const cleanDomain = (domain || '').trim();
     if (cleanKey) localStorage.setItem(STORAGE_KEY_API, cleanKey);
-    else localStorage.removeItem(STORAGE_KEY_API);
     localStorage.setItem(STORAGE_KEY_DOMAIN, cleanDomain);
   } catch {
     // ignore storage errors in private browsing
@@ -860,11 +859,13 @@ export async function loadUnitsHistory(directory, unitRequests, yearCount = 5) {
       const price = row ? parseInt(String(row.pblntfPc || '0').replace(/,/g, ''), 10) || null : null;
       const area = row ? parseFloat(row.prvuseAr) || req.hoObj.prvuseAr || 0 : req.hoObj.prvuseAr || 0;
       const stdrMt = row?.stdrMt ? String(row.stdrMt).padStart(2, '0') : '01';
+      const lastUpdtDt = row?.lastUpdtDt ? String(row.lastUpdtDt).trim() : '';
       return {
         year: yr,
         price,
         area,
         stdrMt,
+        lastUpdtDt,
         floorNm: row?.floorNm || req.hoObj.floorNm || ''
       };
     });
@@ -925,7 +926,9 @@ export async function loadLandPriceMap(pnu, years = []) {
         if (jiga > 0) {
           map.set(yr, {
             jiga,
-            stdrMt: String(fields[0].stdrMt || '01').padStart(2, '0')
+            stdrMt: String(fields[0].stdrMt || '01').padStart(2, '0'),
+            pblntfDe: String(fields[0].pblntfDe || '').trim(),
+            lastUpdtDt: String(fields[0].lastUpdtDt || '').trim()
           });
         }
       }

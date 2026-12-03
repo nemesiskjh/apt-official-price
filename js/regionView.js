@@ -131,6 +131,11 @@ function renderTrendKpis(monthly) {
   );
   const peak = valid.reduce((a, m) => (!a || m[state.metric] > a[state.metric] ? m : a), null);
   const totalCount = valid.reduce((s, m) => s + m.count, 0);
+  const latestDealDate = valid.reduce((a, m) => (m.latestDealDate && m.latestDealDate > a ? m.latestDealDate : a), '');
+  const recent3Range =
+    recent3.length >= 2
+      ? `${recent3[0].ym.slice(0, 4)}.${recent3[0].ym.slice(4, 6)}~${recent3[recent3.length - 1].ym.slice(0, 4)}.${recent3[recent3.length - 1].ym.slice(4, 6)}`
+      : `${latest.ym.slice(0, 4)}.${latest.ym.slice(4, 6)}`;
 
   const curVal = latest[state.metric] || 0;
   const firstVal = first[state.metric] || 0;
@@ -141,19 +146,20 @@ function renderTrendKpis(monthly) {
     <article class="kpi-card">
       <div class="kpi-card-head">
         <span class="kpi-unit-badge primary">최신 ${latest.ym.slice(0, 4)}.${latest.ym.slice(4, 6)}</span>
-        <span class="kpi-meta-chip">${latest.count.toLocaleString('ko-KR')}건</span>
+        <span class="kpi-meta-chip">${latest.count.toLocaleString('ko-KR')}건${latestDealDate ? ` · ~${latestDealDate.replace(/-/g, '.')}` : ''}</span>
       </div>
       <div class="kpi-price-row">
         <span class="kpi-price tabular">${fmtMetric(curVal)}</span>
       </div>
       <div class="kpi-delta-row">
-        <span class="delta-badge ${up ? 'up' : 'down'} tabular">${up ? '▲' : '▼'} ${Math.abs(pctChange).toFixed(1)}% (${state.years}년 시작 대비)</span>
+        <span class="delta-badge ${up ? 'up' : 'down'} tabular">${up ? '▲' : '▼'} ${Math.abs(pctChange).toFixed(1)}% (${first.ym.slice(0, 4)}.${first.ym.slice(4, 6)} 대비)</span>
       </div>
     </article>
 
     <article class="kpi-card">
       <div class="kpi-card-head">
         <span class="kpi-unit-badge secondary">최근 3개월 평균</span>
+        <span class="kpi-meta-chip">${recent3Range}</span>
       </div>
       <div class="kpi-price-row">
         <span class="kpi-price tabular">${fmtMetric(recent3Avg)}</span>
@@ -301,9 +307,18 @@ function renderTrendTable(monthly) {
 function renderTrendVisuals() {
   const reg = state.selectedRegion;
   if (!reg) return;
+  const valid = (state.monthlyData || []).filter((m) => m && m.count > 0);
+  const firstYm = valid[0]?.ym;
+  const lastYm = valid[valid.length - 1]?.ym;
+  const latestDeal = valid.reduce((a, m) => (m.latestDealDate && m.latestDealDate > a ? m.latestDealDate : a), '');
+  const rangeTxt =
+    firstYm && lastYm
+      ? `집계 기간: ${firstYm.slice(0, 4)}.${firstYm.slice(4, 6)}~${lastYm.slice(0, 4)}.${lastYm.slice(4, 6)}${latestDeal ? ` (최신 계약 ${latestDeal.replace(/-/g, '.')})` : ''} · `
+      : '';
+
   $('region-detail-title').textContent = `${reg.sido === 'seoul' ? '서울특별시' : '경기도'} ${reg.name} 실거래가 추이`;
   $('region-chart-title').textContent = `${reg.name} 최근 ${state.years}년 ${METRIC_LABELS[state.metric]} 추이`;
-  $('region-chart-desc').textContent = `국토교통부 아파트 매매 실거래 월별 집계 (하단 막대: 월별 거래건수)`;
+  $('region-chart-desc').textContent = `${rangeTxt}국토교통부 아파트 매매 실거래 월별 집계 (하단 막대: 월별 거래건수)`;
 
   renderTrendKpis(state.monthlyData);
   state.chart?.render(state.monthlyData, state.metric, state.years);
@@ -346,17 +361,30 @@ async function loadSelectedRegionTrend() {
     state.monthlyData = res.monthly;
     renderTrendVisuals();
 
+    if (res.failedCount > 0 && alertEl) {
+      alertEl.hidden = false;
+      $('region-trend-alert-msg').textContent =
+        `${reg.name} 전체 ${state.years * 12}개월 중 ${res.failedCount}개월의 API 응답이 일시적으로 지연되어 제외되었습니다. 잠시 후 다시 선택하면 누락된 월을 재조회합니다.`;
+    }
+
     // 최신 스냅샷도 함께 업데이트
     const valid = res.monthly.filter((m) => m.count > 0);
     if (valid.length) {
-      const recent2 = valid.slice(-2);
-      const totalCnt = recent2.reduce((s, m) => s + m.count, 0);
+      const recent3 = valid.slice(-3);
+      const totalCnt = recent3.reduce((s, m) => s + m.count, 0);
+      const firstYm = recent3[0].ym;
+      const lastYm = recent3[recent3.length - 1].ym;
+      const periodLabel =
+        firstYm === lastYm
+          ? `${firstYm.slice(0, 4)}.${firstYm.slice(4, 6)}`
+          : `${firstYm.slice(0, 4)}.${firstYm.slice(4, 6)}~${lastYm.slice(0, 4)}.${lastYm.slice(4, 6)}`;
       state.stats[reg.id] = {
         count: totalCnt,
-        avgPrice: Math.round(recent2.reduce((s, m) => s + m.avgPrice * m.count, 0) / totalCnt),
-        avg84Price: Math.round(recent2.reduce((s, m) => s + m.avg84Price * m.count, 0) / totalCnt),
-        pyeongPrice: Math.round(recent2.reduce((s, m) => s + m.pyeongPrice * m.count, 0) / totalCnt),
-        maxPrice: Math.max(...recent2.map((m) => m.maxPrice || 0))
+        avgPrice: Math.round(recent3.reduce((s, m) => s + m.avgPrice * m.count, 0) / totalCnt),
+        avg84Price: Math.round(recent3.reduce((s, m) => s + m.avg84Price * m.count, 0) / totalCnt),
+        pyeongPrice: Math.round(recent3.reduce((s, m) => s + m.pyeongPrice * m.count, 0) / totalCnt),
+        maxPrice: Math.max(...recent3.map((m) => m.maxPrice || 0)),
+        periodLabel
       };
       state.map3d?.updateStats(state.stats);
       renderRankingList();
@@ -450,6 +478,17 @@ function bindControls() {
       });
       state.stats = { ...state.stats, ...res.stats };
       state.map3d?.updateStats(state.stats);
+      if (res.months?.length) {
+        const first = res.months[0];
+        const last = res.months[res.months.length - 1];
+        const range = `${first.slice(0, 4)}.${first.slice(4, 6)}~${last.slice(0, 4)}.${last.slice(4, 6)}`;
+        const now = new Date();
+        const today = `${now.getFullYear()}.${String(now.getMonth() + 1).padStart(2, '0')}.${String(now.getDate()).padStart(2, '0')}`;
+        state.map3d?.setPeriodLabel(`${range} 실거래`);
+        if ($('region-snapshot-meta')) {
+          $('region-snapshot-meta').textContent = `기준: ${range} 실거래 집계 (${today} 실시간 갱신)`;
+        }
+      }
       renderLegend();
       renderRankingList();
       state.onToast?.(`${list.length}개 구/시 최근 실거래가를 최신화했습니다.`);
@@ -508,15 +547,21 @@ export async function activateRegionView() {
       state.stats = { ...(snap.stats || {}) };
       state.snapshotMonths = snap.months || [];
 
-      if ($('region-snapshot-meta') && state.snapshotMonths.length) {
+      let periodShort = '';
+      if (state.snapshotMonths.length) {
         const first = state.snapshotMonths[0];
         const last = state.snapshotMonths[state.snapshotMonths.length - 1];
-        $('region-snapshot-meta').textContent = `기준: ${first.slice(0, 4)}.${first.slice(4, 6)}~${last.slice(0, 4)}.${last.slice(4, 6)} 실거래 집계`;
+        periodShort = `${first.slice(0, 4)}.${first.slice(4, 6)}~${last.slice(0, 4)}.${last.slice(4, 6)}`;
+        const updatedTxt = snap.updatedAt ? ` · ${snap.updatedAt.replace(/-/g, '.')} 기준` : '';
+        if ($('region-snapshot-meta')) {
+          $('region-snapshot-meta').textContent = `기준: ${periodShort} 실거래 집계${updatedTxt}`;
+        }
       }
 
       state.map3d = new Capital3DMap($('capital-3d-canvas'), $('map3d-tooltip'), {
         onSelect: (region) => selectRegion(region)
       });
+      if (periodShort) state.map3d.setPeriodLabel(`${periodShort} 실거래`);
       state.chart = new RegionTrendChart(
         $('region-chart-stage'),
         $('region-chart-svg'),

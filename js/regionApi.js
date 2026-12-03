@@ -8,9 +8,10 @@ import { getTradeKey } from './tradeApi.js';
 
 const TRADE_ENDPOINT =
   'https://apis.data.go.kr/1613000/RTMSDataSvcAptTradeDev/getRTMSDataSvcAptTradeDev';
-const STORAGE_REGION_CACHE = 'apt_region_trend_v1';
+const STORAGE_REGION_CACHE = 'apt_region_trend_v2';
 const CACHE_MAX = 1400;
-const CONCURRENCY = 5;
+const CONCURRENCY = 4;
+const MAX_PAGES = 3;
 const SQM_PER_PYEONG = 3.305785;
 
 let geoCache = null;
@@ -50,7 +51,8 @@ function recentYearMonths(count) {
   return out;
 }
 
-function ttlFor(ym) {
+function ttlFor(ym, count = 1) {
+  if (!count) return 30 * 60 * 1000; // 빈 결과는 일시 오류·신고 지연 대비 30분만 캐시
   const cur = recentYearMonths(2);
   return cur.includes(ym) ? 6 * 3600 * 1000 : 14 * 24 * 3600 * 1000;
 }
@@ -95,53 +97,123 @@ function tagText(el, name) {
   return n ? (n.textContent || '').trim() : '';
 }
 
-async function fetchCodeMonthRows(serviceKey, lawdCd, ym) {
+function sleep(ms) {
+  return new Promise((r) => setTimeout(r, ms));
+}
+
+async function fetchCodeMonthPage(serviceKey, lawdCd, ym, pageNo = 1) {
   const url = new URL(TRADE_ENDPOINT);
   url.searchParams.set('serviceKey', serviceKey);
   url.searchParams.set('LAWD_CD', lawdCd);
   url.searchParams.set('DEAL_YMD', ym);
-  url.searchParams.set('pageNo', '1');
+  url.searchParams.set('pageNo', String(pageNo));
   url.searchParams.set('numOfRows', '1000');
 
-  const res = await fetch(url.toString());
-  if (!res.ok) {
-    const err = new Error(`HTTP ${res.status}`);
-    if (res.status === 401 || res.status === 403) err.code = 'AUTH_ERR';
-    throw err;
-  }
-  const text = await res.text();
-  const doc = new DOMParser().parseFromString(text, 'application/xml');
-  const code = tagText(doc, 'resultCode') || tagText(doc, 'returnReasonCode');
-  if (code && code !== '00' && code !== '000') {
-    const msg = tagText(doc, 'resultMsg') || tagText(doc, 'returnAuthMsg') || `오류(${code})`;
-    const err = new Error(msg);
-    if (/20|22|30|31|32/.test(code)) err.code = 'AUTH_ERR';
-    throw err;
-  }
+  let lastErr = null;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    if (attempt > 0) await sleep(350 * attempt);
+    try {
+      const res = await fetch(url.toString());
+      if (!res.ok) {
+        const err = new Error(`HTTP ${res.status}`);
+        if (res.status === 401 || res.status === 403) {
+          err.code = 'AUTH_ERR';
+          throw err;
+        }
+        lastErr = err;
+        if (res.status === 429 || res.status >= 500) continue;
+        throw err;
+      }
 
-  const items = doc.getElementsByTagName('item');
-  const rows = [];
-  for (let i = 0; i < items.length; i++) {
-    const it = items[i];
-    if (tagText(it, 'cdealType')) continue; // 해제 거래 제외
-    const amtStr = tagText(it, 'dealAmount').replace(/,/g, '');
-    const areaStr = tagText(it, 'excluUseAr');
-    const price = parseInt(amtStr, 10) * 10000;
-    const area = parseFloat(areaStr);
-    if (!Number.isFinite(price) || price <= 0 || !Number.isFinite(area) || area <= 0) continue;
-    rows.push({
-      price,
-      area,
-      aptNm: tagText(it, 'aptNm'),
-      umdNm: tagText(it, 'umdNm')
-    });
+      const text = await res.text();
+      const doc = new DOMParser().parseFromString(text, 'text/xml');
+      if (doc.getElementsByTagName('parsererror').length) {
+        lastErr = new Error('실거래가 XML 응답 파싱 오류');
+        continue;
+      }
+
+      const code = tagText(doc, 'resultCode') || tagText(doc, 'returnReasonCode');
+      const authMsg = tagText(doc, 'returnAuthMsg') || tagText(doc, 'errMsg');
+      if (code && code !== '00' && code !== '000') {
+        const msg = tagText(doc, 'resultMsg') || authMsg || `오류(${code})`;
+        const err = new Error(msg);
+        if (/^(20|22|30|31|32)$/.test(code)) {
+          err.code = 'AUTH_ERR';
+          throw err;
+        }
+        lastErr = err;
+        continue;
+      }
+      if (!code && authMsg) {
+        const err = new Error(authMsg);
+        err.code = 'AUTH_ERR';
+        throw err;
+      }
+      if (!code && !doc.getElementsByTagName('header').length && !doc.getElementsByTagName('items').length) {
+        lastErr = new Error('비정상 API 응답');
+        continue;
+      }
+
+      const totalCount = parseInt(tagText(doc, 'totalCount'), 10) || 0;
+      const items = doc.getElementsByTagName('item');
+      const rows = [];
+      for (let i = 0; i < items.length; i++) {
+        const it = items[i];
+        if (tagText(it, 'cdealType')) continue; // 해제 거래 제외
+        const amtStr = tagText(it, 'dealAmount').replace(/,/g, '');
+        const areaStr = tagText(it, 'excluUseAr');
+        const price = parseInt(amtStr, 10) * 10000;
+        const area = parseFloat(areaStr);
+        if (!Number.isFinite(price) || price <= 0 || !Number.isFinite(area) || area <= 0) continue;
+        const dy = tagText(it, 'dealYear');
+        const dm = tagText(it, 'dealMonth').padStart(2, '0');
+        const dd = tagText(it, 'dealDay').padStart(2, '0');
+        const dealDate = dy && dm && dd ? `${dy}-${dm}-${dd}` : '';
+        rows.push({
+          price,
+          area,
+          dealDate,
+          aptNm: tagText(it, 'aptNm'),
+          umdNm: tagText(it, 'umdNm')
+        });
+      }
+      return { rows, totalCount, rawCount: items.length };
+    } catch (err) {
+      if (err.code === 'AUTH_ERR') throw err;
+      lastErr = err;
+    }
   }
-  return rows;
+  throw lastErr || new Error('실거래가 API 조회 실패');
+}
+
+async function fetchCodeMonthRows(serviceKey, lawdCd, ym) {
+  const all = [];
+  let page = 1;
+  let fetchedRaw = 0;
+  let totalCount = 0;
+  do {
+    const res = await fetchCodeMonthPage(serviceKey, lawdCd, ym, page);
+    all.push(...res.rows);
+    fetchedRaw += res.rawCount;
+    totalCount = res.totalCount;
+    page += 1;
+  } while (fetchedRaw < totalCount && page <= MAX_PAGES);
+  return all;
 }
 
 function aggregateRows(ym, rows) {
   if (!rows.length) {
-    return { ym, count: 0, avgPrice: 0, avg84Price: 0, pyeongPrice: 0, maxPrice: 0, minPrice: 0, topApt: '' };
+    return {
+      ym,
+      count: 0,
+      avgPrice: 0,
+      avg84Price: 0,
+      pyeongPrice: 0,
+      maxPrice: 0,
+      minPrice: 0,
+      topApt: '',
+      latestDealDate: ''
+    };
   }
   let sumPrice = 0;
   let sumUnit = 0;
@@ -150,6 +222,7 @@ function aggregateRows(ym, rows) {
   let maxPrice = 0;
   let minPrice = Infinity;
   let topApt = '';
+  let latestDealDate = '';
 
   for (const r of rows) {
     sumPrice += r.price;
@@ -163,6 +236,7 @@ function aggregateRows(ym, rows) {
       topApt = r.aptNm || '';
     }
     if (r.price < minPrice) minPrice = r.price;
+    if (r.dealDate && r.dealDate > latestDealDate) latestDealDate = r.dealDate;
   }
 
   const avgUnit = sumUnit / rows.length;
@@ -178,18 +252,18 @@ function aggregateRows(ym, rows) {
     pyeongPrice,
     maxPrice,
     minPrice: Number.isFinite(minPrice) ? minPrice : 0,
-    topApt
+    topApt,
+    latestDealDate
   };
 }
 
 async function fetchRegionMonth(serviceKey, region, ym, storageObj, dirtyFlag) {
   const cKey = `${region.id}:${ym}`;
-  const ttl = ttlFor(ym);
   const mem = memMonthCache.get(cKey);
-  if (mem && Date.now() - mem.t < ttl) return mem.data;
+  if (mem && Date.now() - mem.t < ttlFor(ym, mem.data?.count)) return mem.data;
 
   const hit = storageObj[cKey];
-  if (hit && Date.now() - hit.t < ttl && hit.d) {
+  if (hit && hit.d && Date.now() - hit.t < ttlFor(ym, hit.d.count)) {
     memMonthCache.set(cKey, { t: hit.t, data: hit.d });
     return hit.d;
   }
@@ -203,8 +277,10 @@ async function fetchRegionMonth(serviceKey, region, ym, storageObj, dirtyFlag) {
   const agg = aggregateRows(ym, allRows);
   const now = Date.now();
   memMonthCache.set(cKey, { t: now, data: agg });
-  storageObj[cKey] = { t: now, d: agg };
-  dirtyFlag.changed = true;
+  if (agg.count > 0) {
+    storageObj[cKey] = { t: now, d: agg };
+    dirtyFlag.changed = true;
+  }
   return agg;
 }
 
@@ -267,13 +343,13 @@ export async function loadRegionTrend(region, years = 3, { onProgress, onPartial
 }
 
 /**
- * 현재 지도에 표시된 구/시들의 최근 2개월 시세를 실시간 최신화
+ * 현재 지도에 표시된 구/시들의 최근 3개월 시세를 실시간 최신화
  */
 export async function refreshRegionsLive(regions, { onProgress } = {}) {
   const serviceKey = getTradeKey();
   if (!serviceKey) throw new Error('실거래가 API 인증키가 필요합니다.');
 
-  const yms = recentYearMonths(2);
+  const yms = recentYearMonths(3).reverse(); // 과거 -> 최신 순
   const storageObj = readStorageCache();
   const dirtyFlag = { changed: false };
   const updated = {};
@@ -296,7 +372,14 @@ export async function refreshRegionsLive(regions, { onProgress } = {}) {
           const avg84Price = Math.round(valid.reduce((s, m) => s + m.avg84Price * m.count, 0) / totalCnt);
           const pyeongPrice = Math.round(valid.reduce((s, m) => s + m.pyeongPrice * m.count, 0) / totalCnt);
           const maxPrice = Math.max(...valid.map((m) => m.maxPrice));
-          updated[reg.id] = { count: totalCnt, avgPrice, avg84Price, pyeongPrice, maxPrice };
+          const latestDealDate = valid.reduce((a, m) => (m.latestDealDate && m.latestDealDate > a ? m.latestDealDate : a), '');
+          const firstYm = valid[0].ym;
+          const lastYm = valid[valid.length - 1].ym;
+          const periodLabel =
+            firstYm === lastYm
+              ? `${firstYm.slice(0, 4)}.${firstYm.slice(4, 6)}`
+              : `${firstYm.slice(0, 4)}.${firstYm.slice(4, 6)}~${lastYm.slice(0, 4)}.${lastYm.slice(4, 6)}`;
+          updated[reg.id] = { count: totalCnt, avgPrice, avg84Price, pyeongPrice, maxPrice, periodLabel, latestDealDate };
         }
       } catch {
         // 개별 구 실패 시 기존 스냅샷 유지
