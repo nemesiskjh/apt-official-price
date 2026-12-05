@@ -8,7 +8,7 @@ import { getTradeKey } from './tradeApi.js';
 
 const TRADE_ENDPOINT =
   'https://apis.data.go.kr/1613000/RTMSDataSvcAptTradeDev/getRTMSDataSvcAptTradeDev';
-const STORAGE_REGION_CACHE = 'apt_region_trend_v2';
+const STORAGE_REGION_CACHE = 'apt_region_trend_v3';
 const CACHE_MAX = 1400;
 const CONCURRENCY = 4;
 const MAX_PAGES = 3;
@@ -207,7 +207,9 @@ function aggregateRows(ym, rows) {
       ym,
       count: 0,
       avgPrice: 0,
+      avg59Price: 0,
       avg84Price: 0,
+      avg114Price: 0,
       pyeongPrice: 0,
       maxPrice: 0,
       minPrice: 0,
@@ -217,8 +219,12 @@ function aggregateRows(ym, rows) {
   }
   let sumPrice = 0;
   let sumUnit = 0;
+  let sum59 = 0;
+  let cnt59 = 0;
   let sum84 = 0;
   let cnt84 = 0;
+  let sum114 = 0;
+  let cnt114 = 0;
   let maxPrice = 0;
   let minPrice = Infinity;
   let topApt = '';
@@ -227,9 +233,17 @@ function aggregateRows(ym, rows) {
   for (const r of rows) {
     sumPrice += r.price;
     sumUnit += r.price / r.area;
+    if (r.area >= 50 && r.area <= 69) {
+      sum59 += r.price;
+      cnt59 += 1;
+    }
     if (r.area >= 80 && r.area <= 89) {
       sum84 += r.price;
       cnt84 += 1;
+    }
+    if (r.area >= 105 && r.area <= 125) {
+      sum114 += r.price;
+      cnt114 += 1;
     }
     if (r.price > maxPrice) {
       maxPrice = r.price;
@@ -241,14 +255,18 @@ function aggregateRows(ym, rows) {
 
   const avgUnit = sumUnit / rows.length;
   const avgPrice = Math.round(sumPrice / rows.length);
+  const avg59Price = cnt59 >= 2 ? Math.round(sum59 / cnt59) : Math.round(avgUnit * 59.9);
   const avg84Price = cnt84 >= 2 ? Math.round(sum84 / cnt84) : Math.round(avgUnit * 84.9);
+  const avg114Price = cnt114 >= 2 ? Math.round(sum114 / cnt114) : Math.round(avgUnit * 114.9);
   const pyeongPrice = Math.round(avgUnit * SQM_PER_PYEONG);
 
   return {
     ym,
     count: rows.length,
     avgPrice,
+    avg59Price,
     avg84Price,
+    avg114Price,
     pyeongPrice,
     maxPrice,
     minPrice: Number.isFinite(minPrice) ? minPrice : 0,
@@ -369,7 +387,9 @@ export async function refreshRegionsLive(regions, { onProgress } = {}) {
         if (valid.length) {
           const totalCnt = valid.reduce((s, m) => s + m.count, 0);
           const avgPrice = Math.round(valid.reduce((s, m) => s + m.avgPrice * m.count, 0) / totalCnt);
+          const avg59Price = Math.round(valid.reduce((s, m) => s + (m.avg59Price || 0) * m.count, 0) / totalCnt);
           const avg84Price = Math.round(valid.reduce((s, m) => s + m.avg84Price * m.count, 0) / totalCnt);
+          const avg114Price = Math.round(valid.reduce((s, m) => s + (m.avg114Price || 0) * m.count, 0) / totalCnt);
           const pyeongPrice = Math.round(valid.reduce((s, m) => s + m.pyeongPrice * m.count, 0) / totalCnt);
           const maxPrice = Math.max(...valid.map((m) => m.maxPrice));
           const latestDealDate = valid.reduce((a, m) => (m.latestDealDate && m.latestDealDate > a ? m.latestDealDate : a), '');
@@ -379,7 +399,17 @@ export async function refreshRegionsLive(regions, { onProgress } = {}) {
             firstYm === lastYm
               ? `${firstYm.slice(0, 4)}.${firstYm.slice(4, 6)}`
               : `${firstYm.slice(0, 4)}.${firstYm.slice(4, 6)}~${lastYm.slice(0, 4)}.${lastYm.slice(4, 6)}`;
-          updated[reg.id] = { count: totalCnt, avgPrice, avg84Price, pyeongPrice, maxPrice, periodLabel, latestDealDate };
+          updated[reg.id] = {
+            count: totalCnt,
+            avgPrice,
+            avg59Price,
+            avg84Price,
+            avg114Price,
+            pyeongPrice,
+            maxPrice,
+            periodLabel,
+            latestDealDate
+          };
         }
       } catch {
         // 개별 구 실패 시 기존 스냅샷 유지

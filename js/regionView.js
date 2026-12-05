@@ -24,7 +24,9 @@ function esc(str) {
 }
 
 const METRIC_LABELS = {
-  avg84Price: '전용 84㎡ 평균가',
+  avg59Price: '20평대 (전용 59㎡) 평균가',
+  avg84Price: '30평대 (전용 84㎡) 평균가',
+  avg114Price: '40평대 (전용 114㎡) 평균가',
   avgPrice: '전체 거래 평균가',
   pyeongPrice: '3.3㎡(평)당 단가'
 };
@@ -381,7 +383,9 @@ async function loadSelectedRegionTrend() {
       state.stats[reg.id] = {
         count: totalCnt,
         avgPrice: Math.round(recent3.reduce((s, m) => s + m.avgPrice * m.count, 0) / totalCnt),
+        avg59Price: Math.round(recent3.reduce((s, m) => s + (m.avg59Price || 0) * m.count, 0) / totalCnt),
         avg84Price: Math.round(recent3.reduce((s, m) => s + m.avg84Price * m.count, 0) / totalCnt),
+        avg114Price: Math.round(recent3.reduce((s, m) => s + (m.avg114Price || 0) * m.count, 0) / totalCnt),
         pyeongPrice: Math.round(recent3.reduce((s, m) => s + m.pyeongPrice * m.count, 0) / totalCnt),
         maxPrice: Math.max(...recent3.map((m) => m.maxPrice || 0)),
         periodLabel
@@ -412,11 +416,31 @@ function downloadRegionCsv() {
   const valid = (state.monthlyData || []).filter((m) => m && m.count > 0);
   if (!reg || !valid.length) return;
 
-  const header = ['구/시', '계약년월', '전용84㎡평균(원)', '전체평균(원)', '평당단가(원)', '최고거래가(원)', '거래건수'];
+  const header = [
+    '구/시',
+    '계약년월',
+    '20평대(59㎡)평균(원)',
+    '30평대(84㎡)평균(원)',
+    '40평대(114㎡)평균(원)',
+    '전체평균(원)',
+    '평당단가(원)',
+    '최고거래가(원)',
+    '거래건수'
+  ];
   const lines = [
     header.join(','),
     ...valid.map((r) =>
-      [reg.name, `${r.ym.slice(0, 4)}-${r.ym.slice(4, 6)}`, r.avg84Price, r.avgPrice, r.pyeongPrice, r.maxPrice, r.count].join(',')
+      [
+        reg.name,
+        `${r.ym.slice(0, 4)}-${r.ym.slice(4, 6)}`,
+        r.avg59Price || 0,
+        r.avg84Price,
+        r.avg114Price || 0,
+        r.avgPrice,
+        r.pyeongPrice,
+        r.maxPrice,
+        r.count
+      ].join(',')
     )
   ];
   const blob = new Blob(['\uFEFF' + lines.join('\n')], { type: 'text/csv;charset=utf-8;' });

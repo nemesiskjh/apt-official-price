@@ -239,7 +239,9 @@ export class RegionTrendChart {
       const r = best.r;
       this.tooltip.innerHTML = `
         <div style="font-weight:700;margin-bottom:4px;">${r.ym.slice(0, 4)}년 ${r.ym.slice(4, 6)}월</div>
-        <div>전용 84㎡ 평균: <strong>${formatKoreanWon(r.avg84Price)}</strong></div>
+        ${r.avg59Price ? `<div>20평대 (59㎡): <strong>${formatKoreanWon(r.avg59Price)}</strong></div>` : ''}
+        <div>30평대 (84㎡): <strong>${formatKoreanWon(r.avg84Price)}</strong></div>
+        ${r.avg114Price ? `<div>40평대 (114㎡): <strong>${formatKoreanWon(r.avg114Price)}</strong></div>` : ''}
         <div>전체 거래 평균: <strong>${formatKoreanWon(r.avgPrice)}</strong></div>
         <div>평당 단가: <strong>${Math.round(r.pyeongPrice / 10000).toLocaleString('ko-KR')}만원/평</strong></div>
         <div>거래 건수: <strong>${r.count.toLocaleString('ko-KR')}건</strong></div>

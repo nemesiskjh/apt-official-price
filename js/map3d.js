@@ -222,7 +222,10 @@ export class Capital3DMap {
   _metricValue(regionId) {
     const st = this.stats[regionId];
     if (!st) return 0;
-    return st[this.metric] || st.avg84Price || st.avgPrice || 0;
+    if (st[this.metric] > 0) return st[this.metric];
+    if (this.metric === 'avg59Price' && st.pyeongPrice > 0) return Math.round((st.pyeongPrice / 3.305785) * 59.9);
+    if (this.metric === 'avg114Price' && st.pyeongPrice > 0) return Math.round((st.pyeongPrice / 3.305785) * 114.9);
+    return st.avg84Price || st.avgPrice || 0;
   }
 
   _priceRange() {
@@ -548,7 +551,9 @@ export class Capital3DMap {
       <div class="map3d-tt-title">${region.sido === 'seoul' ? '서울특별시' : '경기도'} ${region.name}</div>
       ${
         st && st.count > 0
-          ? `<div class="map3d-tt-row"><span>전용 84㎡ 평균</span><strong>${formatKoreanWon(st.avg84Price)}</strong></div>
+          ? `${st.avg59Price ? `<div class="map3d-tt-row"><span>20평대 (59㎡)</span><strong>${formatKoreanWon(st.avg59Price)}</strong></div>` : ''}
+             <div class="map3d-tt-row"><span>30평대 (84㎡)</span><strong>${formatKoreanWon(st.avg84Price)}</strong></div>
+             ${st.avg114Price ? `<div class="map3d-tt-row"><span>40평대 (114㎡)</span><strong>${formatKoreanWon(st.avg114Price)}</strong></div>` : ''}
              <div class="map3d-tt-row"><span>전체 거래 평균</span><strong>${formatKoreanWon(st.avgPrice)}</strong></div>
              <div class="map3d-tt-row"><span>평당 단가</span><strong>${Math.round(st.pyeongPrice / 10000).toLocaleString('ko-KR')}만원/평</strong></div>
              <div class="map3d-tt-row"><span>최근 거래건수</span><strong>${st.count.toLocaleString('ko-KR')}건</strong></div>
